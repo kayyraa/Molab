@@ -1,0 +1,309 @@
+function SvgWrap(Body) {
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">${Body}</svg>`
+    )
+}
+
+function ToolIcon(Id) {
+    let Body = ""
+    if (Id === "PhPaper") {
+        Body = `<rect x="12" y="4.5" width="8" height="23" rx="1.4" fill="#fde047" stroke="#ffffff" stroke-width="1.2"/>
+          <text x="16" y="18" text-anchor="middle" fill="#1e293b" font-size="6.5" font-weight="bold" font-family="monospace">pH</text>`
+    } else if (Id === "Thermometer") {
+        Body = `<rect x="14.2" y="4.5" width="3.6" height="19.5" rx="1.8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.1"/>
+          <circle cx="16" cy="25.2" r="2.8" fill="#ef4444" stroke="#f8fafc" stroke-width="1.1"/>
+          <rect x="15.3" y="12" width="1.4" height="12" fill="#ef4444"/>`
+    } else if (Id === "Stir") {
+        Body = `<path d="M11 26 L21 6" stroke="rgba(255,255,255,0.92)" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M11 26 L21 6" stroke="rgba(186,230,253,0.45)" stroke-width="1.1" stroke-linecap="round"/>`
+    } else if (Id === "Dropper") {
+        Body = `<path d="M13.5 11.5 L14.5 23.5 L16 27.5 L17.5 23.5 L18.5 11.5 Z" fill="rgba(255,255,255,0.28)" stroke="#ffffff" stroke-width="1.2"/>
+          <path d="M13 11.5 C13 6 14.5 4.2 16 4.2 C17.5 4.2 19 6 19 11.5 Z" fill="#dc2626" stroke="#fca5a5" stroke-width="0.9"/>`
+    } else if (Id === "Match") {
+        Body = `<path d="M14.8 27 V11.2" stroke="#e7c089" stroke-width="2.35" stroke-linecap="round"/>
+          <ellipse cx="15.8" cy="10.2" rx="1.8" ry="2.6" fill="#ea580c" stroke="#fed7aa" stroke-width="0.8"/>
+          <path d="M15.4 8.2 C15.6 6.4 16 5.2 16 5.2 C16 5.2 16.4 6.4 16.6 8.2" stroke="#fde68a" stroke-width="1.1" stroke-linecap="round"/>`
+    } else if (Id === "Freeze") {
+        Body = `<path d="M16 27 V11.5" stroke="#e2e8f0" stroke-width="2.1" stroke-linecap="round"/>
+          <circle cx="16" cy="9.5" r="4.8" fill="rgba(125,211,252,0.3)" stroke="#e0f2fe" stroke-width="1.1"/>
+          <path d="M16 5.5 V13.5 M12.5 7.5 L19.5 11.5 M19.5 7.5 L12.5 11.5" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round"/>`
+    } else {
+        Body = `<path d="M12.1 15.4 V9.3 C12.1 8.5 12.7 7.9 13.5 7.9 C14.3 7.9 14.9 8.5 14.9 9.3 V13.4 M14.9 13.3 V7.5 C14.9 6.7 15.5 6.1 16.3 6.1 C17.1 6.1 17.7 6.7 17.7 7.5 V13.2 M17.7 13.1 V8.8 C17.7 8 18.3 7.4 19.1 7.4 C19.9 7.4 20.5 8 20.5 8.8 V15 M20.5 14.4 V11.6 C20.5 10.9 21 10.4 21.7 10.4 C22.4 10.4 22.9 10.9 22.9 11.6 V18.4 C22.9 21.8 20.6 24.2 17.4 24.2 C15 24.2 13.1 22.8 11.9 20.4 L9.4 16 C9.05 15.4 9.25 14.7 9.85 14.45 C10.35 14.25 10.9 14.45 11.15 14.95 L12.1 16.5 Z" fill="rgba(255,255,255,0.18)" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`
+    }
+    return SvgWrap(Body)
+}
+
+function PseudoRandomFraction(Seed) {
+    const Value = Math.sin(Seed) * 43758.5453
+    return Value - Math.floor(Value)
+}
+
+function NiceStep(Value) {
+    const Steps = globalThis.NiceSteps ?? [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000]
+    if (!Number.isFinite(Value) || Value <= 0) return Steps[0]
+    for (const Step of Steps) {
+        if (Step >= Value) return Step
+    }
+    return Steps[Steps.length - 1]
+}
+
+function Create3DReagentJarUrl(Chem, Index) {
+    const W = 112
+    const H = 144
+    const Canvas = document.createElement("canvas")
+    Canvas.width = W
+    Canvas.height = H
+    const Ctx = Canvas.getContext("2d")
+
+    const TraceJarBody = () => {
+        Ctx.beginPath()
+        Ctx.moveTo(34, 18)
+        Ctx.lineTo(34, 28)
+        Ctx.bezierCurveTo(34, 34, 20, 38, 20, 52)
+        Ctx.lineTo(20, 118)
+        Ctx.quadraticCurveTo(20, 134, 56, 134)
+        Ctx.quadraticCurveTo(92, 134, 92, 118)
+        Ctx.lineTo(92, 52)
+        Ctx.bezierCurveTo(92, 38, 78, 34, 78, 28)
+        Ctx.lineTo(78, 18)
+        Ctx.closePath()
+    }
+
+    Ctx.save()
+    TraceJarBody()
+    const BackGlass = Ctx.createLinearGradient(20, 0, 92, 0)
+    BackGlass.addColorStop(0, "rgba(255, 255, 255, 0.40)")
+    BackGlass.addColorStop(0.18, "rgba(255, 255, 255, 0.12)")
+    BackGlass.addColorStop(0.82, "rgba(255, 255, 255, 0.08)")
+    BackGlass.addColorStop(1, "rgba(255, 255, 255, 0.36)")
+    Ctx.fillStyle = BackGlass
+    Ctx.fill()
+    Ctx.clip()
+
+    const [R, G, B] = Chem.Color.map(V => Math.round(V * 255))
+
+    if (Chem.State === "Gas") {
+        const GasGrad = Ctx.createRadialGradient(56, 84, 8, 56, 84, 46)
+        const Alpha = Math.max(0.28, 0.88 - (Chem.Transparency ?? 0.6) * 0.70)
+        GasGrad.addColorStop(0, `rgba(${R}, ${G}, ${B}, ${Alpha.toFixed(2)})`)
+        GasGrad.addColorStop(0.65, `rgba(${R}, ${G}, ${B}, ${(Alpha * 0.6).toFixed(2)})`)
+        GasGrad.addColorStop(1, `rgba(${R}, ${G}, ${B}, 0.08)`)
+        Ctx.fillStyle = GasGrad
+        Ctx.fillRect(20, 36, 72, 98)
+    } else if (Chem.State === "Liquid") {
+        const TopY = 56
+        const Alpha = Math.max(0.55, 0.95 - (Chem.Transparency ?? 0) * 0.40)
+        const LiqGrad = Ctx.createLinearGradient(20, 0, 92, 0)
+        LiqGrad.addColorStop(0, `rgba(${Math.min(255, R + 35)}, ${Math.min(255, G + 35)}, ${Math.min(255, B + 35)}, ${Alpha})`)
+        LiqGrad.addColorStop(0.35, `rgba(${R}, ${G}, ${B}, ${Alpha})`)
+        LiqGrad.addColorStop(1, `rgba(${Math.round(R * 0.76)}, ${Math.round(G * 0.76)}, ${Math.round(B * 0.76)}, ${Alpha})`)
+        Ctx.fillStyle = LiqGrad
+        Ctx.fillRect(20, TopY, 72, 78)
+
+        Ctx.fillStyle = `rgba(${Math.min(255, R + 45)}, ${Math.min(255, G + 45)}, ${Math.min(255, B + 45)}, 0.45)`
+        Ctx.beginPath()
+        Ctx.ellipse(56, TopY + 2, 34, 4.5, 0, 0, Math.PI * 2)
+        Ctx.fill()
+    } else {
+        const TopY = 52
+        const BaseGrad = Ctx.createLinearGradient(20, 0, 92, 0)
+        BaseGrad.addColorStop(0, `rgb(${Math.min(255, R + 26)}, ${Math.min(255, G + 26)}, ${Math.min(255, B + 26)})`)
+        BaseGrad.addColorStop(0.40, `rgb(${R}, ${G}, ${B})`)
+        BaseGrad.addColorStop(1, `rgb(${Math.round(R * 0.78)}, ${Math.round(G * 0.78)}, ${Math.round(B * 0.78)})`)
+        Ctx.fillStyle = BaseGrad
+        Ctx.beginPath()
+        Ctx.moveTo(22, TopY + 8)
+        Ctx.lineTo(22, 126)
+        Ctx.quadraticCurveTo(22, 132, 56, 132)
+        Ctx.quadraticCurveTo(90, 132, 90, 126)
+        Ctx.lineTo(90, TopY + 8)
+        Ctx.bezierCurveTo(90, TopY, 22, TopY, 22, TopY + 8)
+        Ctx.fill()
+
+        Ctx.save()
+        Ctx.beginPath()
+        Ctx.rect(20, TopY, 72, 82)
+        Ctx.clip()
+        for (let K = 0; K < 950; K++) {
+            const Px = 22 + PseudoRandomFraction(Index * 199.1 + K * 3.7) * 68
+            const Py = TopY + 2 + PseudoRandomFraction(Index * 311.3 + K * 7.9) * 76
+            const Pr = Math.max(0.25, 0.45 + PseudoRandomFraction(Index * 157.7 + K * 11.3) * 0.9)
+            const Tone = PseudoRandomFraction(Index * 421.5 + K * 17.1)
+            if (Tone > 0.70) {
+                Ctx.fillStyle = `rgba(${Math.min(255, R + 40)}, ${Math.min(255, G + 40)}, ${Math.min(255, B + 40)}, 0.28)`
+            } else if (Tone < 0.25) {
+                Ctx.fillStyle = `rgba(${Math.round(R * 0.74)}, ${Math.round(G * 0.74)}, ${Math.round(B * 0.74)}, 0.24)`
+            } else {
+                continue
+            }
+            Ctx.beginPath()
+            Ctx.arc(Px, Py, Pr, 0, Math.PI * 2)
+            Ctx.fill()
+        }
+        Ctx.restore()
+
+        Ctx.fillStyle = "rgba(255, 255, 255, 0.22)"
+        Ctx.beginPath()
+        Ctx.ellipse(56, TopY + 2, 33, 4, 0, 0, Math.PI * 2)
+        Ctx.fill()
+    }
+
+    const GlassRefl = Ctx.createLinearGradient(20, 0, 36, 0)
+    GlassRefl.addColorStop(0, "rgba(255, 255, 255, 0.55)")
+    GlassRefl.addColorStop(1, "rgba(255, 255, 255, 0)")
+    Ctx.fillStyle = GlassRefl
+    Ctx.fillRect(20, 18, 16, 114)
+
+    const GlassRight = Ctx.createLinearGradient(78, 0, 92, 0)
+    GlassRight.addColorStop(0, "rgba(255, 255, 255, 0)")
+    GlassRight.addColorStop(1, "rgba(255, 255, 255, 0.32)")
+    Ctx.fillStyle = GlassRight
+    Ctx.fillRect(78, 18, 14, 114)
+
+    Ctx.restore()
+
+    TraceJarBody()
+    Ctx.strokeStyle = "rgba(255, 255, 255, 0.82)"
+    Ctx.lineWidth = 2
+    Ctx.stroke()
+
+    Ctx.fillStyle = "rgba(255, 255, 255, 0.26)"
+    Ctx.strokeStyle = "rgba(255, 255, 255, 0.90)"
+    Ctx.lineWidth = 2
+    Ctx.beginPath()
+    Ctx.ellipse(56, 18, 24, 5.5, 0, 0, Math.PI * 2)
+    Ctx.fill()
+    Ctx.stroke()
+
+    Ctx.fillStyle = "rgba(255, 255, 255, 0.42)"
+    Ctx.beginPath()
+    Ctx.ellipse(56, 18, 22, 4.2, 0, 0, Math.PI * 2)
+    Ctx.fill()
+
+    return Canvas.toDataURL("image/png")
+}
+
+globalThis.Chemicals = [
+    { Key: "Calcite", Name: "Calcium Carbonate", Formula: ["Ca", "C", "O-3"], State: "Particle", Color: [0.94, 0.92, 0.88], Roughness: 0.72, Metallic: 0, Transparency: 0.10, Density: 2.71, MolarMass: 100.09, Solubility: 0.001, Melt: 825, Boil: 899, Cation: "Ca2+", Anion: "CO3_2-", BasicSolid: true, GrainSize: 1, Image: "Assets/Images/Calcite.png", Reactions: ["CaCO₃ + 2HCl = CaCl₂ + H₂O + CO₂↑", "CaCO₃ = CaO + CO₂↑ (heat)"] },
+    { Key: "CopperMetal", Name: "Copper", Formula: ["Cu"], State: "Particle", Color: [0.85, 0.45, 0.28], Roughness: 0.28, Metallic: 1, Transparency: 0, Density: 8.96, MolarMass: 63.55, Solubility: 0, Melt: 1085, Boil: 2562, Element: "Cu", Activity: -1, Metal: true, GrainSize: 2, Image: "Assets/Images/Copper.png", Reactions: ["Cu + 4HNO₃ = Cu(NO₃)₂ + 2NO₂↑ + 2H₂O", "Cu + 2AgNO₃ = Cu(NO₃)₂ + 2Ag↓", "2Cu + O₂ = 2CuO"] },
+    { Key: "Quartz", Name: "Silicon Dioxide", Formula: ["Si", "O-2"], State: "Particle", Color: [0.94, 0.96, 0.98], Roughness: 0.14, Metallic: 0, Transparency: 0.55, Density: 2.65, MolarMass: 60.08, Solubility: 0, Melt: 1710, Boil: 2230, Inert: true, GrainSize: 1, Image: "Assets/Images/Quartz.png" },
+    { Key: "Salt", Name: "Sodium Chloride", Formula: ["Na", "Cl"], State: "Particle", Color: [0.96, 0.96, 0.97], Roughness: 0.35, Metallic: 0, Transparency: 0.22, Density: 2.16, MolarMass: 58.44, Solubility: 36, Melt: 801, Boil: 1465, Cation: "Na+", Anion: "Cl-", SolubleSalt: true, GrainSize: 0, Image: "Assets/Images/Salt.png", Reactions: ["NaCl + AgNO₃ = AgCl↓ + NaNO₃"] },
+    { Key: "Sulfur", Name: "Sulfur", Formula: ["S"], State: "Particle", Color: [0.92, 0.84, 0.14], Roughness: 0.85, Metallic: 0, Transparency: 0, Density: 2.07, MolarMass: 32.06, Solubility: 0, Melt: 115.2, Boil: 444.6, Element: "S", Combustible: true, GrainSize: 1, Image: "Assets/Images/Sulfur.png", Reactions: ["S + O₂ = SO₂↑"] },
+    { Key: "Fluorite", Name: "Calcium Fluoride", Formula: ["Ca", "F-2"], State: "Particle", Color: [0.42, 0.82, 0.72], Roughness: 0.2, Metallic: 0, Transparency: 0.45, Density: 3.18, MolarMass: 78.07, Solubility: 0.002, Melt: 1418, Boil: 2533, Cation: "Ca2+", Anion: "F-", Image: "Assets/Images/Fluorite.png" },
+    { Key: "Silicon", Name: "Silicon", Formula: ["Si"], State: "Particle", Color: [0.38, 0.41, 0.46], Roughness: 0.25, Metallic: 0.85, Transparency: 0, Density: 2.33, MolarMass: 28.09, Solubility: 0, Melt: 1414, Boil: 3265, Element: "Si", Image: "Assets/Images/Silicon.png" },
+    { Key: "Bismuth", Name: "Bismuth", Formula: ["Bi"], State: "Particle", Color: [0.78, 0.76, 0.72], Roughness: 0.22, Metallic: 0.92, Transparency: 0, Density: 9.78, MolarMass: 208.98, Solubility: 0, Melt: 271.4, Boil: 1564, Element: "Bi", Metal: true, Image: "Assets/Images/Bismuth.png" },
+    { Key: "Pyrite", Name: "Iron Pyrite", Formula: ["Fe", "S-2"], State: "Particle", Color: [0.72, 0.64, 0.38], Roughness: 0.32, Metallic: 0.85, Transparency: 0, Density: 5.01, MolarMass: 119.98, Solubility: 0, Melt: 1188, Boil: 1200, Image: "Assets/Images/Pyrite.png" },
+    { Key: "Chalcanthite", Name: "Copper (II) Sulfate Pentahydrate", Formula: ["Cu", "S", "O-4"], State: "Particle", Color: [0.08, 0.48, 0.92], Roughness: 0.35, Metallic: 0, Transparency: 0.18, Density: 2.28, MolarMass: 249.68, Solubility: 32, Melt: 110, Boil: 650, Cation: "Cu2+", Anion: "SO4_2-", SolubleSalt: true, Image: "Assets/Images/Chalcanthite.png" },
+    { Key: "CobaltChloride", Name: "Cobalt (II) Chloride", Formula: ["Co", "Cl-2"], State: "Particle", Color: [0.32, 0.65, 0.88], Roughness: 0.45, Metallic: 0, Transparency: 0.12, Density: 3.35, MolarMass: 129.84, Solubility: 53, Melt: 735, Boil: 1049, Cation: "Co2+", Anion: "Cl-", SolubleSalt: true, Image: "Assets/Images/Cobalt(II)-Chloride.png" },
+    { Key: "AnhydrousCopper", Name: "Copper (II) Sulfate", Formula: ["Cu", "S", "O-4"], State: "Particle", Color: [0.84, 0.87, 0.89], Roughness: 0.9, Metallic: 0, Transparency: 0, Density: 3.6, MolarMass: 159.61, Solubility: 22, Melt: 110, Boil: 650, Cation: "Cu2+", Anion: "SO4_2-", SolubleSalt: true, Hydratable: true, Image: "Assets/Images/Anhydrous-Copper(II)-Sulfate.png", Reactions: ["CuSO₄ + 5H₂O = CuSO₄·5H₂O", "CuSO₄ + 2NaOH = Cu(OH)₂↓ + Na₂SO₄", "Fe + CuSO₄ = FeSO₄ + Cu↓"] },
+    { Key: "PermanganateSolid", Name: "Potassium Permanganate", Formula: ["K", "Mn", "O-4"], State: "Particle", Color: [0.34, 0.04, 0.40], Roughness: 0.35, Metallic: 0.25, Transparency: 0, Density: 2.7, MolarMass: 158.03, Solubility: 6.4, Melt: 240, Boil: 240, Cation: "K+", Anion: "MnO4-", SolubleSalt: true, Oxidizer: true, ThermalO2: 210, Image: "Assets/Images/Potassium-Permanganate.png", Reactions: ["2KMnO₄ = K₂MnO₄ + MnO₂ + O₂↑"] },
+    { Key: "Sodium", Name: "Sodium", Formula: ["Na"], State: "Particle", Color: [0.86, 0.88, 0.92], Roughness: 0.24, Metallic: 0.92, Transparency: 0, Density: 0.968, MolarMass: 22.99, Solubility: 0, Melt: 97.8, Boil: 883, Element: "Na", Activity: 9, Metal: true, WaterMetal: true, FlameTint: [1.0, 0.78, 0.14], Reactions: ["2Na + 2H₂O = 2NaOH + H₂↑", "2Na + Cl₂ = 2NaCl", "4Na + O₂ = 2Na₂O"] },
+    { Key: "Magnesium", Name: "Magnesium", Formula: ["Mg"], State: "Particle", Color: [0.82, 0.84, 0.88], Roughness: 0.26, Metallic: 0.88, Transparency: 0, Density: 1.74, MolarMass: 24.31, Solubility: 0, Melt: 650, Boil: 1091, Element: "Mg", Activity: 7, Metal: true, Combustible: true, BrightFlame: true, Reactions: ["2Mg + O₂ = 2MgO", "Mg + 2HCl = MgCl₂ + H₂↑", "Mg + CuSO₄ = MgSO₄ + Cu↓"] },
+    { Key: "Zinc", Name: "Zinc", Formula: ["Zn"], State: "Particle", Color: [0.68, 0.73, 0.78], Roughness: 0.32, Metallic: 0.84, Transparency: 0, Density: 7.14, MolarMass: 65.38, Solubility: 0, Melt: 419.5, Boil: 907, Element: "Zn", Activity: 5, Metal: true, Reactions: ["Zn + 2HCl = ZnCl₂ + H₂↑", "Zn + CuSO₄ = ZnSO₄ + Cu↓"] },
+    { Key: "Iron", Name: "Iron", Formula: ["Fe"], State: "Particle", Color: [0.42, 0.43, 0.45], Roughness: 0.45, Metallic: 0.78, Transparency: 0, Density: 7.87, MolarMass: 55.85, Solubility: 0, Melt: 1538, Boil: 2862, Element: "Fe", Activity: 4, Metal: true, Reactions: ["Fe + 2HCl = FeCl₂ + H₂↑", "Fe + CuSO₄ = FeSO₄ + Cu↓"] },
+    { Key: "CalciumOxide", Name: "Calcium Oxide", Formula: ["Ca", "O"], State: "Particle", Color: [0.95, 0.95, 0.92], Roughness: 0.88, Metallic: 0, Transparency: 0, Density: 3.34, MolarMass: 56.08, Solubility: 0.12, Melt: 2572, Boil: 2850, Cation: "Ca2+", Anion: "O_2-", BasicSolid: true, WaterSlake: true, Reactions: ["CaO + H₂O = Ca(OH)₂", "CaO + 2HCl = CaCl₂ + H₂O"] },
+    { Key: "NaohSolid", Name: "Sodium Hydroxide", Formula: ["Na", "O", "H"], State: "Particle", Color: [0.96, 0.97, 0.98], Roughness: 0.48, Metallic: 0, Transparency: 0.12, Density: 2.13, MolarMass: 40.0, Solubility: 111, Melt: 323, Boil: 1388, Cation: "Na+", Anion: "OH-", SolubleSalt: true, BaseStrength: 1.0, HeatDissolve: 18, Reactions: ["NaOH + HCl = NaCl + H₂O", "2NaOH + CuSO₄ = Cu(OH)₂↓ + Na₂SO₄"] },
+    { Key: "KohSolid", Name: "Potassium Hydroxide", Formula: ["K", "O", "H"], State: "Particle", Color: [0.96, 0.96, 0.97], Roughness: 0.46, Metallic: 0, Transparency: 0.12, Density: 2.04, MolarMass: 56.11, Solubility: 121, Melt: 360, Boil: 1327, Cation: "K+", Anion: "OH-", SolubleSalt: true, BaseStrength: 1.0, HeatDissolve: 18 },
+    { Key: "Agno3Solid", Name: "Silver Nitrate", Formula: ["Ag", "N", "O-3"], State: "Particle", Color: [0.94, 0.95, 0.97], Roughness: 0.28, Metallic: 0, Transparency: 0.25, Density: 4.35, MolarMass: 169.87, Solubility: 216, Melt: 212, Boil: 440, Cation: "Ag+", Anion: "NO3-", SolubleSalt: true, Reactions: ["AgNO₃ + NaCl = AgCl↓ + NaNO₃", "AgNO₃ + KI = AgI↓ + KNO₃"] },
+    { Key: "KiSolid", Name: "Potassium Iodide", Formula: ["K", "I"], State: "Particle", Color: [0.96, 0.96, 0.95], Roughness: 0.34, Metallic: 0, Transparency: 0.18, Density: 3.12, MolarMass: 166.0, Solubility: 140, Melt: 681, Boil: 1330, Cation: "K+", Anion: "I-", SolubleSalt: true, Reactions: ["2KI + Pb(NO₃)₂ = PbI₂↓ + 2KNO₃", "KI + AgNO₃ = AgI↓ + KNO₃"] },
+    { Key: "Pbno3Solid", Name: "Lead (II) Nitrate", Formula: ["Pb", "(NO-3)", "-2"], State: "Particle", Color: [0.95, 0.95, 0.96], Roughness: 0.38, Metallic: 0, Transparency: 0.16, Density: 4.53, MolarMass: 331.2, Solubility: 52, Melt: 470, Boil: 500, Cation: "Pb2+", Anion: "NO3-", SolubleSalt: true, Reactions: ["Pb(NO₃)₂ + 2KI = PbI₂↓ + 2KNO₃"] },
+    { Key: "Mno2Solid", Name: "Manganese Dioxide", Formula: ["Mn", "O-2"], State: "Particle", Color: [0.16, 0.15, 0.16], Roughness: 0.88, Metallic: 0.12, Transparency: 0, Density: 5.03, MolarMass: 86.94, Solubility: 0, Melt: 535, Boil: 1000, Catalyst: true, Reactions: ["2H₂O₂ =(MnO₂)= 2H₂O + O₂↑", "2KClO₃ =(MnO₂)= 2KCl + 3O₂↑"] },
+    { Key: "Phenolphthalein", Name: "Phenolphthalein", Formula: ["C-20", "H-14", "O-4"], State: "Particle", Color: [0.97, 0.94, 0.96], Roughness: 0.75, Metallic: 0, Transparency: 0, Density: 1.30, MolarMass: 318.32, Solubility: 0.2, Melt: 262, Boil: 450, Indicator: true },
+    { Key: "Kclo3", Name: "Potassium Chlorate", Formula: ["K", "Cl", "O-3"], State: "Particle", Color: [0.97, 0.97, 0.98], Roughness: 0.4, Metallic: 0, Transparency: 0.2, Density: 2.34, MolarMass: 122.55, Solubility: 7, Melt: 356, Boil: 400, Cation: "K+", Anion: "ClO3-", Oxidizer: true, SolubleSalt: true, ThermalO2: 320, Reactions: ["2KClO₃ = 2KCl + 3O₂↑"] },
+    { Key: "Kno3Solid", Name: "Potassium Nitrate", Formula: ["K", "N", "O-3"], State: "Particle", Color: [0.95, 0.96, 0.97], Roughness: 0.42, Metallic: 0, Transparency: 0.18, Density: 2.11, MolarMass: 101.10, Solubility: 31.6, Melt: 334, Boil: 400, Cation: "K+", Anion: "NO3-", SolubleSalt: true, Oxidizer: true },
+    { Key: "Lithium", Name: "Lithium", Formula: ["Li"], State: "Particle", Color: [0.80, 0.82, 0.85], Roughness: 0.3, Metallic: 0.9, Transparency: 0, Density: 0.534, MolarMass: 6.94, Solubility: 0, Melt: 180.5, Boil: 1342, Element: "Li", Activity: 8.5, Metal: true, WaterMetal: true, FlameTint: [0.95, 0.22, 0.42], Reactions: ["2Li + 2H₂O = 2LiOH + H₂↑"] },
+    { Key: "Potassium", Name: "Potassium", Formula: ["K"], State: "Particle", Color: [0.80, 0.82, 0.86], Roughness: 0.26, Metallic: 0.9, Transparency: 0, Density: 0.862, MolarMass: 39.1, Solubility: 0, Melt: 63.38, Boil: 759, Element: "K", Activity: 10, Metal: true, WaterMetal: true, FlameTint: [0.80, 0.42, 0.98], Reactions: ["2K + 2H₂O = 2KOH + H₂↑", "2K + Cl₂ = 2KCl", "2K + O₂ = K₂O₂", "K + HCl = KCl + H₂↑"] },
+    { Key: "Aluminium", Name: "Aluminium", Formula: ["Al"], State: "Particle", Color: [0.78, 0.80, 0.83], Roughness: 0.3, Metallic: 0.9, Transparency: 0, Density: 2.7, MolarMass: 26.98, Solubility: 0, Melt: 660, Boil: 2470, Element: "Al", Activity: 6, Metal: true, Amphoteric: true, Reactions: ["2Al + Fe₂O₃ = 2Fe + Al₂O₃", "2Al + 6HCl = 2AlCl₃ + 3H₂↑"] },
+    { Key: "Calcium", Name: "Calcium", Formula: ["Ca"], State: "Particle", Color: [0.84, 0.84, 0.82], Roughness: 0.4, Metallic: 0.8, Transparency: 0, Density: 1.55, MolarMass: 40.08, Solubility: 0, Melt: 842, Boil: 1484, Element: "Ca", Activity: 8, Metal: true, WaterMetal: true, FlameTint: [0.98, 0.48, 0.20], Reactions: ["Ca + 2H₂O = Ca(OH)₂ + H₂↑"] },
+    { Key: "Charcoal", Name: "Carbon (Charcoal)", Formula: ["C"], State: "Particle", Color: [0.07, 0.07, 0.08], Roughness: 0.92, Metallic: 0.05, Transparency: 0, Density: 1.8, MolarMass: 12.01, Solubility: 0, Melt: 3550, Boil: 4827, Element: "C", Combustible: true, Reactions: ["C + O₂ = CO₂↑"] },
+    { Key: "Bicarb", Name: "Sodium Bicarbonate", Formula: ["Na", "H", "C", "O-3"], State: "Particle", Color: [0.97, 0.97, 0.96], Roughness: 0.7, Metallic: 0, Transparency: 0.1, Density: 2.2, MolarMass: 84.01, Solubility: 9, Melt: 851, Boil: 1200, Cation: "Na+", Anion: "HCO3-", SolubleSalt: true, ThermalDecomp: 90, Reactions: ["NaHCO₃ + HCl = NaCl + H₂O + CO₂↑", "2NaHCO₃ = Na₂CO₃ + H₂O + CO₂↑"] },
+    { Key: "Na2co3Solid", Name: "Sodium Carbonate", Formula: ["Na-2", "C", "O-3"], State: "Particle", Color: [0.96, 0.96, 0.95], Roughness: 0.7, Metallic: 0, Transparency: 0.1, Density: 2.54, MolarMass: 105.99, Solubility: 21.5, Melt: 851, Boil: 1600, Cation: "Na+", Anion: "CO3_2-", SolubleSalt: true, Reactions: ["Na₂CO₃ + 2HCl = 2NaCl + H₂O + CO₂↑", "Na₂CO₃ + CaCl₂ = CaCO₃↓ + 2NaCl"] },
+    { Key: "Iodine", Name: "Iodine", Formula: ["I-2"], State: "Particle", Color: [0.22, 0.12, 0.30], Roughness: 0.3, Metallic: 0.3, Transparency: 0, Density: 4.93, MolarMass: 253.81, Solubility: 0.03, Melt: 113.7, Boil: 184.3, Halogen: true, Activity: -3, Sublimes: true, VaporKey: "I2Gas", Reactions: ["I₂(s) → I₂(g)"] },
+    { Key: "CuoSolid", Name: "Copper (II) Oxide", Formula: ["Cu", "O"], State: "Particle", Color: [0.10, 0.09, 0.09], Roughness: 0.85, Metallic: 0.05, Transparency: 0, Density: 6.31, MolarMass: 79.55, Solubility: 0, Melt: 1326, Boil: 2000, Cation: "Cu2+", Anion: "O_2-", BasicSolid: true, Reactions: ["CuO + H₂SO₄ = CuSO₄ + H₂O", "CuO + 2HCl = CuCl₂ + H₂O"] },
+    { Key: "MgoSolid", Name: "Magnesium Oxide", Formula: ["Mg", "O"], State: "Particle", Color: [0.96, 0.96, 0.95], Roughness: 0.85, Metallic: 0.05, Transparency: 0, Density: 3.58, MolarMass: 40.30, Solubility: 0.008, Melt: 2852, Boil: 3600, Cation: "Mg2+", Anion: "O_2-", BasicSolid: true },
+    { Key: "Fe2o3Solid", Name: "Iron (III) Oxide", Formula: ["Fe-2", "O-3"], State: "Particle", Color: [0.58, 0.22, 0.10], Roughness: 0.88, Metallic: 0, Transparency: 0, Density: 5.24, MolarMass: 159.69, Solubility: 0, Melt: 1565, Boil: 2000, Cation: "Fe3+", Anion: "O_2-", BasicSolid: true, ThermiteOxide: true, Reactions: ["Fe₂O₃ + 2Al = 2Fe + Al₂O₃"] },
+    { Key: "Sucrose", Name: "Sucrose", Formula: ["C-12", "H-22", "O-11"], State: "Particle", Color: [0.98, 0.98, 0.97], Roughness: 0.5, Metallic: 0, Transparency: 0.05, Density: 1.59, MolarMass: 342.3, Solubility: 200, Melt: 186, Boil: 500, Sugar: true, Caramelize: 186, Reactions: ["C₁₂H₂₂O₁₁ + H₂SO₄ = 12C + 11H₂O"] },
+    { Key: "Bacl2Solid", Name: "Barium Chloride", Formula: ["Ba", "Cl-2"], State: "Particle", Color: [0.96, 0.96, 0.97], Roughness: 0.4, Metallic: 0, Transparency: 0.2, Density: 3.86, MolarMass: 208.23, Solubility: 36, Melt: 962, Boil: 1560, Cation: "Ba2+", Anion: "Cl-", SolubleSalt: true, Reactions: ["BaCl₂ + H₂SO₄ = BaSO₄↓ + 2HCl"] },
+    { Key: "Cacl2Solid", Name: "Calcium Chloride", Formula: ["Ca", "Cl-2"], State: "Particle", Color: [0.96, 0.97, 0.98], Roughness: 0.45, Metallic: 0, Transparency: 0.15, Density: 2.15, MolarMass: 110.98, Solubility: 74.5, Melt: 772, Boil: 1935, Cation: "Ca2+", Anion: "Cl-", SolubleSalt: true, HeatDissolve: 14 },
+    { Key: "Feso4Solid", Name: "Iron (II) Sulfate", Formula: ["Fe", "S", "O-4"], State: "Particle", Color: [0.58, 0.80, 0.68], Roughness: 0.52, Metallic: 0, Transparency: 0.1, Density: 2.84, MolarMass: 151.91, Solubility: 29.5, Melt: 680, Boil: 900, Cation: "Fe2+", Anion: "SO4_2-", SolubleSalt: true },
+    { Key: "Cucl2Solid", Name: "Copper (II) Chloride", Formula: ["Cu", "Cl-2"], State: "Particle", Color: [0.22, 0.66, 0.52], Roughness: 0.48, Metallic: 0, Transparency: 0.12, Density: 3.39, MolarMass: 134.45, Solubility: 75.7, Melt: 498, Boil: 993, Cation: "Cu2+", Anion: "Cl-", SolubleSalt: true },
+    { Key: "Nh4clSolid", Name: "Ammonium Chloride", Formula: ["N", "H-4", "Cl"], State: "Particle", Color: [0.97, 0.97, 0.98], Roughness: 0.5, Metallic: 0, Transparency: 0.15, Density: 1.53, MolarMass: 53.49, Solubility: 37, Melt: 338, Boil: 520, Cation: "NH4+", Anion: "Cl-", SolubleSalt: true, EndothermicDissolve: 10, ThermalDissoc: 300, Reactions: ["NH₄Cl = NH₃↑ + HCl↑"] },
+
+    { Key: "Water", Name: "Water", Formula: ["H-2", "O"], State: "Liquid", Color: [0.64, 0.88, 0.99], Roughness: 0.03, Metallic: 0, Transparency: 0.88, Density: 1.0, MolarMass: 18.02, Solubility: 100, Melt: 0, Boil: 100, Hvap: 40.66, Aqueous: true, Solvent: true, VaporKey: "Steam", Image: "Assets/Images/Water.png", Reactions: ["2Na + 2H₂O = 2NaOH + H₂↑", "2K + 2H₂O = 2KOH + H₂↑", "CaO + H₂O = Ca(OH)₂"] },
+    { Key: "CopperSolution", Name: "Copper (II) Sulfate Solution", Formula: ["Cu", "S", "O-4", "(aq)"], State: "Liquid", IsMixture: true, Color: [0.12, 0.58, 0.96], Roughness: 0.04, Metallic: 0, Transparency: 0.68, Density: 1.15, MolarMass: 159.61, Solubility: 100, Melt: -2, Boil: 102, Hvap: 40.66, Aqueous: true, VaporKey: "Steam", Cation: "Cu2+", Anion: "SO4_2-", Image: "Assets/Images/Copper(II)-Sulfate.png", Reactions: ["CuSO₄ + 2NaOH = Cu(OH)₂↓ + Na₂SO₄", "Fe + CuSO₄ = FeSO₄ + Cu↓"] },
+    { Key: "PermanganateSolution", Name: "Potassium Permanganate Solution", Formula: ["K", "Mn", "O-4", "(aq)"], State: "Liquid", IsMixture: true, Color: [0.74, 0.10, 0.72], Roughness: 0.05, Metallic: 0, Transparency: 0.44, Density: 1.1, MolarMass: 158.03, Solubility: 100, Melt: -1, Boil: 101, Hvap: 40.66, Aqueous: true, VaporKey: "Steam", Cation: "K+", Anion: "MnO4-", Oxidizer: true },
+    { Key: "Mercury", Name: "Mercury", Formula: ["Hg"], State: "Liquid", Color: [0.84, 0.86, 0.90], Roughness: 0.04, Metallic: 1, Transparency: 0, Density: 13.5, MolarMass: 200.59, Solubility: 0, Melt: -38.8, Boil: 356.7, Hvap: 59.11, Element: "Hg", Activity: -3, Metal: true, Image: "Assets/Images/Mercury.png" },
+    { Key: "Bromine", Name: "Bromine", Formula: ["Br-2"], State: "Liquid", Color: [0.64, 0.13, 0.04], Roughness: 0.08, Metallic: 0, Transparency: 0.34, Density: 3.1, MolarMass: 159.81, Solubility: 3.5, Melt: -7.2, Boil: 58.8, Hvap: 29.96, Halogen: true, Activity: -2, VaporKey: "Br2Gas", Image: "Assets/Images/Bromine.png" },
+    { Key: "Hcl", Name: "Hydrochloric Acid", Formula: ["H", "Cl"], State: "Liquid", IsMixture: true, Color: [0.76, 0.90, 0.99], Roughness: 0.03, Metallic: 0, Transparency: 0.88, Density: 1.18, MolarMass: 36.46, Solubility: 100, Melt: -27, Boil: 108, Hvap: 40.66, Aqueous: true, VaporKey: "Steam", AcidStrength: 1.0, Cation: "H+", Anion: "Cl-", Reactions: ["HCl + NaOH = NaCl + H₂O", "2HCl + CaCO₃ = CaCl₂ + H₂O + CO₂↑", "2HCl + Zn = ZnCl₂ + H₂↑"] },
+    { Key: "H2so4", Name: "Sulfuric Acid", Formula: ["H-2", "S", "O-4"], State: "Liquid", Color: [0.84, 0.91, 0.98], Roughness: 0.04, Metallic: 0, Transparency: 0.82, Density: 1.84, MolarMass: 98.08, Solubility: 100, Melt: 10, Boil: 337, Hvap: 56.0, Aqueous: true, AcidStrength: 1.0, Dehydrating: true, Cation: "H+", Anion: "SO4_2-", Reactions: ["H₂SO₄ + 2NaOH = Na₂SO₄ + 2H₂O", "H₂SO₄ + BaCl₂ = BaSO₄↓ + 2HCl", "C₁₂H₂₂O₁₁ + H₂SO₄ = 12C + 11H₂O"] },
+    { Key: "H2o2", Name: "Hydrogen Peroxide", Formula: ["H-2", "O-2"], State: "Liquid", IsMixture: true, Color: [0.72, 0.90, 0.99], Roughness: 0.03, Metallic: 0, Transparency: 0.88, Density: 1.45, MolarMass: 34.01, Solubility: 100, Melt: -0.4, Boil: 150.2, Hvap: 51.6, Aqueous: true, VaporKey: "Steam", Peroxide: true, Reactions: ["2H₂O₂ =(MnO₂)= 2H₂O + O₂↑"] },
+    { Key: "NaohSolution", Name: "Sodium Hydroxide Solution", Formula: ["Na", "O", "H", "(aq)"], State: "Liquid", IsMixture: true, Color: [0.78, 0.92, 0.99], Roughness: 0.03, Metallic: 0, Transparency: 0.88, Density: 1.12, MolarMass: 40.0, Solubility: 100, Melt: -12, Boil: 105, Hvap: 40.66, Aqueous: true, VaporKey: "Steam", BaseStrength: 1.0, Cation: "Na+", Anion: "OH-", Reactions: ["NaOH + HCl = NaCl + H₂O", "2NaOH + CuSO₄ = Cu(OH)₂↓ + Na₂SO₄"] },
+    { Key: "Fecl3Solution", Name: "Iron (III) Chloride Solution", Formula: ["Fe", "Cl-3", "(aq)"], State: "Liquid", IsMixture: true, Color: [0.88, 0.62, 0.14], Roughness: 0.05, Metallic: 0, Transparency: 0.56, Density: 1.24, MolarMass: 162.2, Solubility: 100, Melt: -10, Boil: 104, Hvap: 40.66, Aqueous: true, VaporKey: "Steam", Cation: "Fe3+", Anion: "Cl-", Reactions: ["FeCl₃ + 3NaOH = Fe(OH)₃↓ + 3NaCl"] },
+    { Key: "Agno3Solution", Name: "Silver Nitrate Solution", Formula: ["Ag", "N", "O-3", "(aq)"], State: "Liquid", IsMixture: true, Color: [0.75, 0.89, 0.98], Roughness: 0.03, Metallic: 0, Transparency: 0.88, Density: 1.15, MolarMass: 169.87, Solubility: 100, Melt: -4, Boil: 102, Hvap: 40.66, Aqueous: true, VaporKey: "Steam", Cation: "Ag+", Anion: "NO3-", Reactions: ["AgNO₃ + NaCl = AgCl↓ + NaNO₃", "AgNO₃ + KI = AgI↓ + KNO₃"] },
+    { Key: "Caoh2Solution", Name: "Calcium Hydroxide Solution", Formula: ["Ca", "(OH)", "-2", "(aq)"], State: "Liquid", IsMixture: true, Color: [0.80, 0.91, 0.97], Roughness: 0.04, Metallic: 0, Transparency: 0.84, Density: 1.02, MolarMass: 74.09, Solubility: 0.17, Melt: 0, Boil: 100, Hvap: 40.66, Aqueous: true, VaporKey: "Steam", BaseStrength: 0.8, Cation: "Ca2+", Anion: "OH-", Reactions: ["Ca(OH)₂ + CO₂ = CaCO₃↓ + H₂O"] },
+    { Key: "Ethanol", Name: "Ethanol", Formula: ["C-2", "H-6", "O"], State: "Liquid", Color: [0.90, 0.95, 0.98], Roughness: 0.03, Metallic: 0, Transparency: 0.90, Density: 0.789, MolarMass: 46.07, Solubility: 100, Melt: -114, Boil: 78.4, Hvap: 38.56, Flammable: { Rate: 3.4, Heat: 35, Blue: true, Soot: false, Eq: "C₂H₅OH + 3O₂ = 2CO₂ + 3H₂O" }, Reactions: ["C₂H₅OH + 3O₂ = 2CO₂ + 3H₂O"] },
+    { Key: "AceticAcid", Name: "Acetic Acid", Formula: ["C-2", "H-4", "O-2"], State: "Liquid", Color: [0.94, 0.97, 0.99], Roughness: 0.04, Metallic: 0, Transparency: 0.88, Density: 1.05, MolarMass: 60.05, Solubility: 100, Melt: 16.6, Boil: 118, Hvap: 23.7, Aqueous: true, AcidStrength: 0.35, Cation: "H+", Anion: "CH3COO-", Reactions: ["CH₃COOH + NaHCO₃ = CH₃COONa + H₂O + CO₂↑"] },
+    { Key: "NitricAcid", Name: "Nitric Acid", Formula: ["H", "N", "O-3"], State: "Liquid", IsMixture: true, Color: [0.96, 0.94, 0.78], Roughness: 0.04, Metallic: 0, Transparency: 0.82, Density: 1.51, MolarMass: 63.01, Solubility: 100, Melt: -42, Boil: 83, Hvap: 39.1, Aqueous: true, AcidStrength: 1.0, OxidizingAcid: true, Cation: "H+", Anion: "NO3-", Reactions: ["Cu + 4HNO₃ = Cu(NO₃)₂ + 2NO₂↑ + 2H₂O"] },
+    { Key: "Acetone", Name: "Acetone", Formula: ["C-3", "H-6", "O"], State: "Liquid", Color: [0.92, 0.96, 0.99], Roughness: 0.03, Metallic: 0, Transparency: 0.90, Density: 0.79, MolarMass: 58.08, Solubility: 100, Melt: -95, Boil: 56.1, Hvap: 29.1, Flammable: { Rate: 4.5, Heat: 42, Blue: false, Soot: true, Eq: "CH₃COCH₃ + 4O₂ = 3CO₂ + 3H₂O" }, Reactions: ["CH₃COCH₃ + 4O₂ = 3CO₂ + 3H₂O"] },
+    { Key: "Methanol", Name: "Methanol", Formula: ["C", "H-4", "O"], State: "Liquid", Color: [0.93, 0.96, 0.99], Roughness: 0.03, Metallic: 0, Transparency: 0.90, Density: 0.79, MolarMass: 32.04, Solubility: 100, Melt: -98, Boil: 64.7, Hvap: 35.2, Flammable: { Rate: 3.8, Heat: 32, Blue: true, Soot: false, Eq: "2CH₃OH + 3O₂ = 2CO₂ + 4H₂O" }, Reactions: ["2CH₃OH + 3O₂ = 2CO₂ + 4H₂O"] },
+    { Key: "H3po4", Name: "Phosphoric Acid", Formula: ["H-3", "P", "O-4"], State: "Liquid", Color: [0.90, 0.95, 0.99], Roughness: 0.05, Metallic: 0, Transparency: 0.82, Density: 1.88, MolarMass: 98.00, Solubility: 100, Melt: 42.4, Boil: 158, Hvap: 40.6, Aqueous: true, AcidStrength: 0.65, Cation: "H+", Anion: "PO4_3-" },
+    { Key: "PhenolSolution", Name: "Phenolphthalein Solution", Formula: ["C-20", "H-14", "O-4", "(aq)"], State: "Liquid", IsMixture: true, Color: [0.92, 0.95, 0.98], Roughness: 0.03, Metallic: 0, Transparency: 0.88, Density: 0.98, MolarMass: 318.32, Solubility: 100, Melt: -10, Boil: 85, Aqueous: true, Indicator: true },
+
+    { Key: "Steam", Name: "Steam", Formula: ["H-2", "O"], State: "Gas", Color: [0.92, 0.95, 0.99], Roughness: 0.5, Metallic: 0, Transparency: 0.88, Density: 0.59, MolarMass: 18.02, Solubility: 100, Melt: 0, Boil: 100, CondensesTo: "Water" },
+    { Key: "H2", Name: "Hydrogen", Formula: ["H-2"], State: "Gas", Color: [0.90, 0.95, 1.0], Roughness: 0.5, Metallic: 0, Transparency: 0.90, Density: 0.089, MolarMass: 2.02, Solubility: 0.001, Melt: -259, Boil: -253, FuelGas: true, Reactions: ["2H₂ + O₂ = 2H₂O"] },
+    { Key: "O2", Name: "Oxygen", Formula: ["O-2"], State: "Gas", Color: [0.76, 0.90, 1.0], Roughness: 0.5, Metallic: 0, Transparency: 0.88, Density: 1.43, MolarMass: 32.00, Solubility: 0.004, Melt: -219, Boil: -183, OxidizerGas: true, Reactions: ["2Mg + O₂ = 2MgO", "2H₂ + O₂ = 2H₂O", "C + O₂ = CO₂"] },
+    { Key: "Cl2", Name: "Chlorine", Formula: ["Cl-2"], State: "Gas", Color: [0.74, 0.88, 0.36], Roughness: 0.5, Metallic: 0, Transparency: 0.55, Density: 3.21, MolarMass: 70.91, Solubility: 0.7, Melt: -101, Boil: -34, Halogen: true, Activity: -1, OxidizerGas: true, Reactions: ["2Na + Cl₂ = 2NaCl"] },
+    { Key: "Co2", Name: "Carbon Dioxide", Formula: ["C", "O-2"], State: "Gas", Color: [0.88, 0.92, 0.96], Roughness: 0.5, Metallic: 0, Transparency: 0.86, Density: 1.98, MolarMass: 44.01, Solubility: 0.15, Melt: -78, Boil: -57, AcidicGas: true, Reactions: ["Ca(OH)₂ + CO₂ = CaCO₃↓ + H₂O"] },
+    { Key: "Nh3", Name: "Ammonia", Formula: ["N", "H-3"], State: "Gas", Color: [0.86, 0.94, 0.98], Roughness: 0.5, Metallic: 0, Transparency: 0.86, Density: 0.77, MolarMass: 17.03, Solubility: 31, Melt: -77.7, Boil: -33.3, BasicGas: true, Reactions: ["NH₃ + HCl = NH₄Cl(s)"] },
+    { Key: "No2", Name: "Nitrogen Dioxide", Formula: ["N", "O-2"], State: "Gas", Color: [0.82, 0.32, 0.10], Roughness: 0.5, Metallic: 0, Transparency: 0.42, Density: 2.05, MolarMass: 46.01, Solubility: 10, Melt: -11.2, Boil: 21.2 },
+    { Key: "Methane", Name: "Methane", Formula: ["C", "H-4"], State: "Gas", Color: [0.92, 0.96, 0.98], Roughness: 0.5, Metallic: 0, Transparency: 0.9, Density: 0.66, MolarMass: 16.04, Solubility: 0.002, Melt: -182, Boil: -162, FuelGas: true, Reactions: ["CH₄ + 2O₂ = CO₂ + 2H₂O"] },
+    { Key: "Nitrogen", Name: "Nitrogen", Formula: ["N-2"], State: "Gas", Color: [0.90, 0.94, 1.0], Roughness: 0.5, Metallic: 0, Transparency: 0.92, Density: 1.25, MolarMass: 28.01, Solubility: 0.002, Melt: -210, Boil: -196, Inert: true },
+    { Key: "H2s", Name: "Hydrogen Sulfide", Formula: ["H-2", "S"], State: "Gas", Color: [0.88, 0.90, 0.50], Roughness: 0.5, Metallic: 0, Transparency: 0.75, Density: 1.54, MolarMass: 34.08, Solubility: 0.4, Melt: -85, Boil: -60, FuelGas: true, AcidicGas: true, Reactions: ["Cu²⁺ + H₂S = CuS↓ + 2H⁺"] },
+    { Key: "So2", Name: "Sulfur Dioxide", Formula: ["S", "O-2"], State: "Gas", Color: [0.88, 0.90, 0.96], Roughness: 0.5, Metallic: 0, Transparency: 0.82, Density: 2.62, MolarMass: 64.07, Solubility: 9.4, Melt: -72, Boil: -10, AcidicGas: true },
+    { Key: "Co", Name: "Carbon Monoxide", Formula: ["C", "O"], State: "Gas", Color: [0.90, 0.93, 0.96], Roughness: 0.5, Metallic: 0, Transparency: 0.88, Density: 1.25, MolarMass: 28.01, Solubility: 0.003, Melt: -205, Boil: -191, FuelGas: true },
+    { Key: "Helium", Name: "Helium", Formula: ["He"], State: "Gas", Color: [1.0, 0.95, 0.90], Roughness: 0.5, Metallic: 0, Transparency: 0.9, Density: 0.18, MolarMass: 4.0, Solubility: 0.0001, Melt: -272, Boil: -269, Inert: true },
+    { Key: "HclGas", Name: "Hydrogen Chloride", Formula: ["H", "Cl"], State: "Gas", Color: [0.90, 0.95, 0.90], Roughness: 0.5, Metallic: 0, Transparency: 0.82, Density: 1.64, MolarMass: 36.46, Solubility: 70, Melt: -114, Boil: -85, AcidicGas: true, Reactions: ["NH₃ + HCl = NH₄Cl(s)"] },
+    { Key: "I2Gas", Name: "Iodine Vapor", Formula: ["I-2"], State: "Gas", Color: [0.68, 0.16, 0.78], Roughness: 0.5, Metallic: 0, Transparency: 0.36, Density: 4.9, MolarMass: 253.81, Solubility: 0.03, Melt: 113.7, Boil: 184.3, CondensesTo: "Iodine" },
+    { Key: "Br2Gas", Name: "Bromine Vapor", Formula: ["Br-2"], State: "Gas", Color: [0.76, 0.18, 0.06], Roughness: 0.5, Metallic: 0, Transparency: 0.36, Density: 3.1, MolarMass: 159.81, Solubility: 3.5, Melt: -7.2, Boil: 58.8, CondensesTo: "Bromine" }
+]
+
+globalThis.Compounds = globalThis.Chemicals
+
+globalThis.Vessels = [
+    { Kind: "Beaker100", Name: "Beaker 100mL", ShortName: "Beaker 100", Shape: "Cylinder", BaseRadius: 0.42, TopRadius: 0.47, NeckRadius: 0.47, Height: 1.15, NeckHeight: 0, Capacity: 100, WidthCm: 5.0, HeightCm: 7.2, Material: "Borosilicate 3.3", MaxTemp: 900, IsPorcelain: false, HasSpout: true, Sealable: false, Graduations: [25, 50, 75, 100], Image: "Assets/Images/Beaker-100.png" },
+    { Kind: "Erlenmeyer100", Name: "Erlenmeyer 100mL", ShortName: "Flask 100", Shape: "Conical", BaseRadius: 0.52, TopRadius: 0.18, NeckRadius: 0.18, Height: 1.28, NeckHeight: 0.32, Capacity: 100, WidthCm: 6.4, HeightCm: 11.0, Material: "Borosilicate 3.3", MaxTemp: 900, IsPorcelain: false, HasSpout: false, Sealable: true, Graduations: [25, 50, 75, 100], Image: "Assets/Images/Erlenmeyer-100.png" },
+    { Kind: "RoundFlask100", Name: "Boiler 100mL", ShortName: "Boiler 100", Shape: "Round", BaseRadius: 0.48, TopRadius: 0.18, NeckRadius: 0.18, Height: 1.22, NeckHeight: 0.36, Capacity: 100, WidthCm: 6.6, HeightCm: 11.5, Material: "Borosilicate 3.3", MaxTemp: 1200, IsPorcelain: false, HasSpout: false, Sealable: true, Graduations: [], Image: "Assets/Images/Boiler-100.png" },
+    { Kind: "TestTube", Name: "Test Tube 50mL", ShortName: "Test Tube", Shape: "Tube", BaseRadius: 0.20, TopRadius: 0.22, NeckRadius: 0.22, Height: 1.54, NeckHeight: 0, Capacity: 50, WidthCm: 2.0, HeightCm: 15.0, Material: "Borosilicate 3.3", MaxTemp: 900, IsPorcelain: false, HasSpout: false, Sealable: true, Graduations: [], Image: "Assets/Images/Test-Tube.png" },
+    { Kind: "Beaker250", Name: "Beaker 250mL", ShortName: "Beaker 250", Shape: "Cylinder", BaseRadius: 0.58, TopRadius: 0.64, NeckRadius: 0.64, Height: 1.52, NeckHeight: 0, Capacity: 250, WidthCm: 7.0, HeightCm: 9.5, Material: "Borosilicate 3.3", MaxTemp: 900, IsPorcelain: false, HasSpout: true, Sealable: false, Graduations: [50, 100, 150, 200, 250], Image: "Assets/Images/Beaker-250.png" },
+    { Kind: "Erlenmeyer250", Name: "Erlenmeyer 250mL", ShortName: "Flask 250", Shape: "Conical", BaseRadius: 0.68, TopRadius: 0.22, NeckRadius: 0.22, Height: 1.56, NeckHeight: 0.38, Capacity: 250, WidthCm: 8.5, HeightCm: 13.5, Material: "Borosilicate 3.3", MaxTemp: 900, IsPorcelain: false, HasSpout: false, Sealable: true, Graduations: [50, 100, 150, 200, 250], Image: "Assets/Images/Erlenmeyer-250.png" },
+    { Kind: "RoundFlask250", Name: "Boiler 250mL", ShortName: "Boiler 250", Shape: "Round", BaseRadius: 0.62, TopRadius: 0.21, NeckRadius: 0.21, Height: 1.52, NeckHeight: 0.44, Capacity: 250, WidthCm: 8.6, HeightCm: 14.0, Material: "Borosilicate 3.3", MaxTemp: 1200, IsPorcelain: false, HasSpout: false, Sealable: true, Graduations: [], Image: "Assets/Images/Boiler-250.png" },
+    { Kind: "ReagentBottle", Name: "Gas Bottle 250mL", ShortName: "Gas Bottle", Shape: "Bottle", BaseRadius: 0.48, TopRadius: 0.26, NeckRadius: 0.26, Height: 1.35, NeckHeight: 0.42, Capacity: 250, WidthCm: 7.0, HeightCm: 12.0, Material: "Borosilicate 3.3", MaxTemp: 800, IsPorcelain: false, HasSpout: false, Sealable: true, Graduations: [], Image: "Assets/Images/Gas-Bottle.png" },
+    { Kind: "Dish", Name: "Evaporating Dish", ShortName: "Dish", Shape: "Dish", BaseRadius: 0.34, TopRadius: 0.76, NeckRadius: 0.76, Height: 0.48, NeckHeight: 0, Capacity: 120, WidthCm: 10.0, HeightCm: 4.0, Material: "Glazed Porcelain", MaxTemp: 1250, IsPorcelain: true, HasSpout: true, Sealable: false, Graduations: [], Image: "Assets/Images/Dish.png" },
+    { Kind: "WatchGlass", Name: "Watch Glass", ShortName: "Watch Glass", Shape: "Watch", BaseRadius: 0.28, TopRadius: 0.72, NeckRadius: 0.72, Height: 0.24, NeckHeight: 0, Capacity: 45, WidthCm: 9.0, HeightCm: 1.5, Material: "Borosilicate 3.3", MaxTemp: 650, IsPorcelain: false, HasSpout: false, Sealable: false, Graduations: [], Image: "Assets/Images/Watch-Glass.png" },
+    { Kind: "Funnel", Name: "Glass Funnel", ShortName: "Funnel", Shape: "Funnel", BaseRadius: 0.065, TopRadius: 0.56, NeckRadius: 0.56, Height: 1.12, NeckHeight: 0, Capacity: 80, WidthCm: 7.5, HeightCm: 11.0, Material: "Borosilicate 3.3", MaxTemp: 650, IsPorcelain: false, HasSpout: false, Sealable: false, Graduations: [], IsFunnel: true, Image: "Assets/Images/Funnel.png" }
+]
+
+globalThis.Equipment = [
+    { Kind: "Stand", Name: "Steel Stand", ShortName: "Stand", Category: "Support", Radius: 0.65, Height: 2.2, SupportHeight: 1.08, BaseSupportHeight: 0.11, TargetTemp: 22, HeatRate: 0, HasFlame: false, WidthCm: 12.5, HeightCm: 45.0, Material: "Cast Iron & Stainless Steel", PowerDesc: "Adjustable Ring", Role: "Holds flasks or funnel above burners", Image: "Assets/Images/Stand.png" },
+    { Kind: "Tripod", Name: "Tripod & Gauze", ShortName: "Tripod", Category: "Support", Radius: 0.68, Height: 0.92, SupportHeight: 0.93, BaseSupportHeight: 0, TargetTemp: 22, HeatRate: 0, HasFlame: false, WidthCm: 13.5, HeightCm: 18.0, Material: "Steel & Wire Gauze", PowerDesc: "Passive Support", Role: "Supports vessels above burners", Image: "Assets/Images/Tripod.png" },
+    { Kind: "SpiritLamp", Name: "Alcohol Lamp", ShortName: "Alcohol Lamp", Category: "Heater", Radius: 0.42, Height: 0.56, SupportHeight: 0, TargetTemp: 520, HeatRate: 1.8, HasFlame: true, WidthCm: 8.5, HeightCm: 10.0, Material: "Borosilicate & Ceramic", PowerDesc: "Gentle Ethanol Flame", Role: "Heats vessels up to 520°C", Image: "Assets/Images/Spirit-Stove.png" },
+    { Kind: "BunsenBurner", Name: "Bunsen Burner", ShortName: "Bunsen", Category: "Heater", Radius: 0.44, Height: 0.78, SupportHeight: 0, TargetTemp: 960, HeatRate: 3.1, HasFlame: true, WidthCm: 8.0, HeightCm: 14.5, Material: "Cast Bronze & Steel", PowerDesc: "High Roaring Flame", Role: "Heats vessels up to 960°C", Image: "Assets/Images/Bunsen-Burner.png" },
+    { Kind: "IceBath", Name: "Ice-Water Bath", ShortName: "Ice Bath", Category: "Cooler", Radius: 0.88, Height: 0.48, SupportHeight: 0.14, TargetTemp: 0, HeatRate: 3.6, HasFlame: false, WidthCm: 18.0, HeightCm: 9.0, Material: "Borosilicate & Ice", PowerDesc: "Rapid Chill Bath", Role: "Cools vessels to 0°C", Image: "Assets/Images/Ice-Bath.png" },
+    { Kind: "GlassTube", Name: "Glass Tube", ShortName: "Glass Tube", Category: "Connector", Radius: 0.45, Height: 0.6, SupportHeight: 0, TargetTemp: 22, HeatRate: 0, HasFlame: false, WidthCm: 1.0, HeightCm: 18.0, Material: "Borosilicate 3.3", PowerDesc: "Gas Transfer Link", Role: "Connects two sealable vessels", IsConnector: true, Image: "Assets/Images/Glass-Tube.png" },
+    { Kind: "Cork", Name: "Cork Stopper", ShortName: "Lid / Cork", Category: "Seal", Radius: 0.25, Height: 0.3, SupportHeight: 0, TargetTemp: 22, HeatRate: 0, HasFlame: false, WidthCm: 3.0, HeightCm: 3.0, Material: "Natural Cork", PowerDesc: "Airtight Seal", Role: "Seals sealable flasks & tubes", IsToolAction: "Cork", Image: "Assets/Images/Cork.png" }
+]
+
+globalThis.Tools = [
+    { Id: "PhPaper", Name: "pH Test Paper", ShortName: "pH Paper", Image: "Assets/Images/Ph.png" },
+    { Id: "Thermometer", Name: "Thermometer", ShortName: "Thermometer", Image: "Assets/Images/Thermometer.png" },
+    { Id: "Stir", Name: "Glass Rod", ShortName: "Glass Rod", Image: "Assets/Images/Glass-Rod.png" },
+    { Id: "Dropper", Name: "Dropper", ShortName: "Dropper", Image: "Assets/Images/Dropper.png" },
+    { Id: "Match", Name: "Match", ShortName: "Match", Image: "Assets/Images/Match.png" },
+    { Id: "Freeze", Name: "Freeze Wand", ShortName: "Freeze", Image: "Assets/Images/Freeze.png" },
+    { Id: "Hand", Name: "Move / Pour", ShortName: "Move", Image: ToolIcon("Hand") }
+]
+
+globalThis.NiceSteps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000]
+globalThis.NiceStep = NiceStep
+globalThis.ToolIcon = ToolIcon
+globalThis.Create3DReagentJarUrl = Create3DReagentJarUrl

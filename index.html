@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+        <link rel="shortcut icon" href="Assets/Images/Favicon.svg" type="image/x-icon">
+        <link rel="stylesheet" href="Scripts/Style.css">
+        <script type="module" src="Scripts/Enum.js"></script>
+        <script type="module" src="Scripts/Assets.js"></script>
+        <script type="module" src="Scripts/Apparatus.js"></script>
+        <script type="module" src="Scripts/Organic.js"></script>
+        <script type="module" src="Scripts/Object.js"></script>
+        <script type="module" src="Scripts/Chemistry.js"></script>
+        <script type="module" src="Scripts/Reactions.js"></script>
+        <script type="module" src="Scripts/Particle.js"></script>
+        <script type="module" src="Scripts/Physics.js"></script>
+        <script type="module" src="Scripts/Gl.js"></script>
+        <script type="module" src="Scripts/Geometry.js"></script>
+        <script type="module" src="Scripts/Renderer.js"></script>
+        <script type="module" src="Scripts/Global.d.js"></script>
+        <title>Molab</title>
+    </head>
+    <body>
+        <canvas class="Canvas"></canvas>
+        <img draggable="false" class="Icon" src="Assets/Images/Iconw.svg"
+            style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); height: 50%; max-width: 80vw; object-fit: contain; z-index: 10;"
+        >
+        <div class="TopLauncher">
+            <button class="CircleBtn" data-drawer="Apparatus" type="button" title="Apparatus Library">
+                <span class="CircleGlyph HollowGlyph"></span>
+            </button>
+            <button class="CircleBtn" data-drawer="Chemicals" type="button" title="Chemical Library">
+                <span class="CircleGlyph ColorGlyph"></span>
+            </button>
+            <button class="CircleBtn" data-drawer="Tools" type="button" title="Lab Tools">
+                <span class="CircleGlyph StripedGlyph"></span>
+            </button>
+        </div>
+        <header class="TopDrawer">
+            <div class="DrawerBody">
+                <div class="ChemControls">
+                    <div class="TabGroup">
+                        <button class="ShelfTab" data-cat="Mixture" type="button">Mixture</button>
+                        <button class="ShelfTab Active" data-cat="Solid" type="button">Solid</button>
+                        <button class="ShelfTab" data-cat="Liquid" type="button">Liquid</button>
+                        <button class="ShelfTab" data-cat="Gas" type="button">Gas</button>
+                        <button class="ShelfTab" data-cat="Organic" type="button">Organic</button>
+                        <button class="ShelfTab StarTab" data-cat="Favorites" type="button" title="Favorites">&#9734;</button>
+                    </div>
+                    <div class="SearchWrap">
+                        <input class="SearchInput" type="text" placeholder="Search..." spellcheck="false">
+                    </div>
+                </div>
+                <div class="ShelfRail"></div>
+            </div>
+            <button class="DrawerCollapse" type="button" title="Close Shelf">
+                <span class="CollapseBar"></span>
+            </button>
+        </header>
+        <div class="ReactionStack">
+            <div class="ReactionBanner"></div>
+            <button class="HistoryToggle" type="button" title="Reaction History">&#8964;</button>
+            <div class="ReactionHistory"></div>
+        </div>
+        <button class="ActiveIndicator" type="button" title="Click to reset to Move tool"></button>
+        <div class="Popover"></div>
+        <div class="ContextMenu"></div>
+        <div class="SettingsModal">
+            <div class="ModalCard">
+                <div class="ModalHead">
+                    <span class="ModalTitle">Lab Settings</span>
+                    <button class="ModalClose" type="button">&times;</button>
+                </div>
+                <div class="ModalBody">
+                    <div class="SettingRow">
+                        <span>Lab Temperature</span>
+                        <div class="SettingCtrl">
+                            <input class="LabTempRange" type="range" min="-20" max="150" step="1" value="22">
+                            <strong class="LabTempVal">22&deg;C</strong>
+                        </div>
+                    </div>
+                    <div class="SettingRow">
+                        <span>Time Speed</span>
+                        <div class="SpeedPills">
+                            <button class="SpeedBtn" data-speed="0" type="button">0x</button>
+                            <button class="SpeedBtn" data-speed="0.5" type="button">0.5x</button>
+                            <button class="SpeedBtn Active" data-speed="1" type="button">1x</button>
+                            <button class="SpeedBtn" data-speed="2" type="button">2x</button>
+                            <button class="SpeedBtn" data-speed="4" type="button">4x</button>
+                        </div>
+                    </div>
+                    <div class="SettingRow">
+                        <span>Air Composition</span>
+                        <div class="AirPills">
+                            <button class="AirBtn Active" data-air="Normal" type="button">Air</button>
+                            <button class="AirBtn" data-air="Oxygen" type="button">O&#8322;</button>
+                            <button class="AirBtn" data-air="Nitrogen" type="button">N&#8322;</button>
+                        </div>
+                    </div>
+                    <div class="SettingRow">
+                        <span>Explosions &amp; Shatter</span>
+                        <button class="TogglePill Active ExplosionsToggle" type="button">ON</button>
+                    </div>
+                    <div class="SettingRow">
+                        <span>Sound Effects</span>
+                        <button class="TogglePill Active SoundToggle" type="button">ON</button>
+                    </div>
+                    <div class="SettingActions">
+                        <button class="ReportBtn" type="button">View Lab Report</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="ReportModal">
+            <div class="ModalCard ReportCard">
+                <div class="ModalHead">
+                    <span class="ModalTitle">Lab Report</span>
+                    <button class="ReportClose" type="button">&times;</button>
+                </div>
+                <div class="ReportBody"></div>
+            </div>
+        </div>
+        <nav Floating class="FpsNav">0.0ms</nav>
+        <div class="ZoomWrap">
+            <button type="button" class="ZoomBtn" id="ZoomIn" title="Zoom In">+</button>
+            <button type="button" class="ZoomBtn" id="ZoomOut" title="Zoom Out">&minus;</button>
+        </div>
+        <div class="BottomControls">
+            <button class="IconHudBtn ResetBtn" type="button" title="Reset Lab">&#8634;</button>
+            <button class="IconHudBtn LabelUnitBtn" type="button" title="Label Property">mL</button>
+            <button class="IconHudBtn LabelsBtn Active" type="button" title="Toggle Labels">&#9645;</button>
+            <button class="IconHudBtn SettingsBtn" type="button" title="Lab Settings">&#8801;</button>
+        </div>
+    </body>
+</html>

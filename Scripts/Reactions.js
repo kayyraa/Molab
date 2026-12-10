@@ -1,0 +1,360 @@
+const ChemistryClass = globalThis.Chemistry
+const IonUnit = 0.16
+
+globalThis.Recipes = [
+    {
+        Name: "Oxyacetylene",
+        Equation: "2C₂H₂ + 5O₂ = 4CO₂ + 2H₂O  (Detonation)",
+        Note: "Needs pure oxygen gas and a spark",
+        Reactants: [{ Key: "Acetylene", Amt: 1 }, { Key: "O2", Amt: 1.5 }],
+        Products: [{ Key: "Co2", Ratio: 1.6 }, { Key: "Steam", Ratio: 0.8 }],
+        Rate: 400,
+        Heat: 4,
+        HeatCap: 1200,
+        Ignite: true,
+        Power: 1.1,
+        Exclusive: true
+    },
+    {
+        Name: "Methane Combustion",
+        Equation: "CH₄ + 2O₂ = CO₂ + 2H₂O  (Combustion)",
+        Note: "Burns in open air when lit",
+        Reactants: [{ Key: "Methane", Amt: 1 }, { Key: "O2", Amt: 2, Air: true }],
+        Products: [{ Key: "Co2", Ratio: 1 }, { Key: "Steam", Ratio: 2 }],
+        Rate: 14,
+        Heat: 5,
+        HeatCap: 600,
+        Ignite: true,
+        Flame: 3,
+        Blue: true
+    },
+    {
+        Name: "Propane Combustion",
+        Equation: "C₃H₈ + 5O₂ = 3CO₂ + 4H₂O  (Combustion)",
+        Note: "Burns in open air when lit",
+        Reactants: [{ Key: "Propane", Amt: 1 }, { Key: "O2", Amt: 5, Air: true }],
+        Products: [{ Key: "Co2", Ratio: 3 }, { Key: "Steam", Ratio: 4 }],
+        Rate: 10,
+        Heat: 6,
+        HeatCap: 650,
+        Ignite: true,
+        Flame: 3,
+        Blue: true
+    },
+    {
+        Name: "Ethylene Combustion",
+        Equation: "C₂H₄ + 3O₂ = 2CO₂ + 2H₂O  (Combustion)",
+        Note: "Burns with a bright flame when lit",
+        Reactants: [{ Key: "Ethylene", Amt: 1 }, { Key: "O2", Amt: 3, Air: true }],
+        Products: [{ Key: "Co2", Ratio: 2 }, { Key: "Steam", Ratio: 2 }],
+        Rate: 12,
+        Heat: 6,
+        HeatCap: 650,
+        Ignite: true,
+        Flame: 3
+    },
+    {
+        Name: "Acetylene Combustion",
+        Equation: "2C₂H₂ + 5O₂ = 4CO₂ + 2H₂O  (Sooty Combustion)",
+        Note: "Burns with a sooty flame in open air",
+        Reactants: [{ Key: "Acetylene", Amt: 1 }, { Key: "O2", Amt: 2.5, Air: true }],
+        Products: [{ Key: "Co2", Ratio: 2 }, { Key: "Steam", Ratio: 1 }],
+        Rate: 12,
+        Heat: 8,
+        HeatCap: 800,
+        Ignite: true,
+        Flame: 4,
+        Smoke: [0.12, 0.12, 0.13]
+    },
+    {
+        Name: "Esterification",
+        Equation: "CH₃COOH + C₂H₅OH = CH₃COOC₂H₅ + H₂O  (Esterification)",
+        Note: "Needs 45°C or more and a sulfuric acid catalyst",
+        Reactants: [{ Key: "Ethanol", Amt: 1 }, { Key: "AceticAcid", Ion: "CH3COO-", Amt: 1 }, { Ion: "H+", Amt: 0.35 }],
+        Products: [{ Key: "EthylAcetate", Ratio: 1 }, { Key: "Water", Ratio: 0.5 }],
+        Catalysts: [{ Ion: "SO4_2-", Min: 0.5 }],
+        MinTemp: 45,
+        Rate: 2.5
+    },
+    {
+        Name: "Aspirin Synthesis",
+        Equation: "C₇H₆O₃ + (CH₃CO)₂O = C₉H₈O₄ + CH₃COOH  (Acetylation)",
+        Note: "Needs 50°C or more and sulfuric or phosphoric acid",
+        Reactants: [{ Key: "SalicylicAcid", Amt: 1 }, { Key: "AceticAnhydride", Amt: 1 }],
+        Products: [{ Key: "Aspirin", Ratio: 1 }, { Key: "AceticAcid", Ratio: 1 }],
+        Catalysts: [{ Ions: ["SO4_2-", "PO4_3-"], Min: 0.4 }],
+        MinTemp: 50,
+        Rate: 1.8,
+        Heat: 3
+    },
+    {
+        Name: "Ethanol Dehydration",
+        Equation: "C₂H₅OH = C₂H₄↑ + H₂O  (Acid Dehydration)",
+        Note: "Needs 95°C or more and sulfuric acid",
+        Reactants: [{ Key: "Ethanol", Amt: 1 }],
+        Products: [{ Key: "Ethylene", Ratio: 1.6 }, { Key: "Water", Ratio: 0.4 }],
+        Catalysts: [{ Ion: "SO4_2-", Min: 1 }],
+        MinTemp: 95,
+        Rate: 1.2,
+        Heat: -2,
+        Fizz: 2
+    },
+    {
+        Name: "Fermentation",
+        Equation: "C₆H₁₂O₆ = 2C₂H₅OH + 2CO₂↑  (Fermentation)",
+        Note: "Needs yeast, water and a temperature of 25 to 45°C",
+        Reactants: [{ Key: "Glucose", Amt: 1 }],
+        Products: [{ Key: "Ethanol", Ratio: 1 }, { Key: "Co2", Ratio: 1.4 }],
+        Catalysts: [{ Key: "Yeast", Min: 0.1 }],
+        MinTemp: 25,
+        MaxTemp: 45,
+        Wet: true,
+        Rate: 0.35,
+        Heat: 0.5,
+        Fizz: 2
+    },
+    {
+        Name: "Saponification",
+        Equation: "Fat + 3NaOH = Glycerol + 3 Soap  (Saponification)",
+        Note: "Needs sodium hydroxide and 60°C or more",
+        Reactants: [{ Key: "VegetableOil", Amt: 1 }, { Key: "NaohSolid", Ion: "OH-", Amt: 0.7 }],
+        Products: [{ Key: "Soap", Ratio: 1 }, { Key: "Glycerol", Ratio: 0.4 }],
+        MinTemp: 60,
+        Rate: 1.4,
+        Heat: 2
+    },
+    {
+        Name: "Bromination",
+        Equation: "C₂H₄ + Br₂ = C₂H₄Br₂  (Bromination)",
+        Note: "Decolourises bromine at room temperature",
+        Reactants: [{ Key: "Ethylene", Amt: 1 }, { Key: "Bromine", Amt: 1 }],
+        Products: [{ Key: "DibromoEthane", Ratio: 1 }],
+        Rate: 3,
+        Heat: 4
+    },
+    {
+        Name: "Benedict's Test",
+        Equation: "2Cu²⁺ + C₆H₁₂O₆ = Cu₂O↓  (Benedict's Test)",
+        Note: "Needs copper (II) solution, glucose and 80°C or more",
+        Reactants: [{ Key: "Glucose", Amt: 1 }, { Ion: "Cu2+", Amt: 1 }],
+        Products: [{ Key: "Cu2oSolid", Ratio: 0.5 }],
+        MinTemp: 80,
+        Wet: true,
+        Rate: 1.5
+    },
+    {
+        Name: "Glucose Dehydration",
+        Equation: "C₆H₁₂O₆ =(H₂SO₄)= 6C + 6H₂O  (Dehydration)",
+        Note: "Concentrated sulfuric acid chars sugar",
+        Reactants: [{ Key: "Glucose", Amt: 1 }],
+        Products: [{ Key: "Charcoal", Ratio: 2.2 }, { Key: "Water", Ratio: 0.5 }],
+        Catalysts: [{ Ion: "SO4_2-", Min: 1.5 }],
+        Rate: 3,
+        Heat: 25,
+        HeatCap: 170,
+        Smoke: [0.85, 0.86, 0.88]
+    },
+    {
+        Name: "Ethanol Oxidation",
+        Equation: "C₂H₅OH + [O] = CH₃COOH + H₂O  (Permanganate Oxidation)",
+        Note: "Needs acid and permanganate, which fades to brown",
+        Reactants: [{ Key: "Ethanol", Amt: 1 }, { Key: "PermanganateSolid", Ion: "MnO4-", Amt: 0.5 }],
+        Products: [{ Key: "AceticAcid", Ratio: 1 }, { Key: "Mno2Solid", Ratio: 0.4 }],
+        Catalysts: [{ Ion: "H+", Min: 0.5 }],
+        Rate: 1.2,
+        Heat: 4
+    },
+    {
+        Name: "Isopropanol Oxidation",
+        Equation: "(CH₃)₂CHOH + [O] = CH₃COCH₃ + H₂O  (Permanganate Oxidation)",
+        Note: "Secondary alcohols oxidise to ketones",
+        Reactants: [{ Key: "Isopropanol", Amt: 1 }, { Key: "PermanganateSolid", Ion: "MnO4-", Amt: 0.5 }],
+        Products: [{ Key: "Acetone", Ratio: 1 }, { Key: "Mno2Solid", Ratio: 0.4 }],
+        Catalysts: [{ Ion: "H+", Min: 0.5 }],
+        Rate: 1.2,
+        Heat: 4
+    },
+    {
+        Name: "Oxalic Acid Titration",
+        Equation: "5H₂C₂O₄ + 2MnO₄⁻ + 6H⁺ = 10CO₂↑ + 2Mn²⁺ + 8H₂O  (Permanganate Oxidation)",
+        Note: "Needs acid and 45°C or more, purple fades to clear",
+        Reactants: [{ Key: "OxalicAcid", Amt: 1 }, { Key: "PermanganateSolid", Ion: "MnO4-", Amt: 0.4 }],
+        Products: [{ Key: "Co2", Ratio: 2.2 }, { Ion: "Mn2+", Ratio: 0.4 }, { Key: "Water", Ratio: 0.3 }],
+        Catalysts: [{ Ion: "H+", Min: 0.5 }],
+        MinTemp: 45,
+        Rate: 1.5,
+        Fizz: 2
+    },
+    {
+        Name: "Bath Bomb",
+        Equation: "3NaHCO₃ + C₆H₈O₇ = Na₃C₆H₅O₇ + 3H₂O + 3CO₂↑  (Neutralization)",
+        Note: "Needs water, fizzes when wet",
+        Reactants: [{ Key: "Bicarb", Amt: 1 }, { Key: "CitricAcid", Amt: 1 }],
+        Products: [{ Key: "Co2", Ratio: 3 }, { Key: "Water", Ratio: 0.4 }],
+        Wet: true,
+        Rate: 4,
+        Heat: -1.5,
+        Fizz: 3
+    },
+    {
+        Name: "Iron Sulfide",
+        Equation: "Fe + S = FeS  (Synthesis)",
+        Note: "Needs 120°C or more",
+        Reactants: [{ Key: "Iron", Amt: 1 }, { Key: "Sulfur", Amt: 1 }],
+        Products: [{ Key: "FesSolid", Ratio: 1.6 }],
+        MinTemp: 120,
+        Rate: 2,
+        Heat: 18,
+        HeatCap: 700,
+        Flame: 1
+    },
+    {
+        Name: "Copper and Nitric Acid",
+        Equation: "Cu + 4HNO₃ = Cu(NO₃)₂ + 2NO₂↑ + 2H₂O  (Redox)",
+        Note: "Releases toxic brown NO₂ gas",
+        Reactants: [{ Key: "CopperMetal", Amt: 1 }, { Ion: "H+", Amt: 2 }, { Ion: "NO3-", Amt: 1 }],
+        Products: [{ Key: "No2", Ratio: 2 }, { Ion: "Cu2+", Ratio: 0.5 }, { Key: "Water", Ratio: 0.5 }],
+        Rate: 1.2,
+        Heat: 3,
+        Fizz: 2
+    }
+]
+
+ChemistryClass.prototype.RecipeAirAvailable = function (Vessel) {
+    return !Vessel.Sealed && this.Physics.AirComposition !== "Nitrogen"
+}
+
+ChemistryClass.prototype.FindAqueous = function (Vessel) {
+    return Vessel.Liquids.find(L => this.Aqueous.has(L.Kind))
+}
+
+ChemistryClass.prototype.GetAmount = function (Vessel, Spec) {
+    if (Spec.Air && this.RecipeAirAvailable(Vessel)) return Infinity
+    let Total = 0
+    if (Spec.Key !== undefined) {
+        const Kind = this[Spec.Key]
+        if (typeof Kind === "number") {
+            for (const S of Vessel.Solids) if (S.Kind === Kind) Total += S.Volume
+            for (const L of Vessel.Liquids) if (L.Kind === Kind) Total += L.Volume
+            for (const G of Vessel.Gases) if (G.Kind === Kind) Total += G.Volume
+        }
+    }
+    const IonList = Spec.Ions ?? (Spec.Ion ? [Spec.Ion] : [])
+    if (IonList.length) {
+        const Aq = this.FindAqueous(Vessel)
+        if (Aq && Aq.Ions) {
+            let IonTotal = 0
+            for (const Ion of IonList) IonTotal = Math.max(IonTotal, Aq.Ions[Ion] || 0)
+            Total += IonTotal / IonUnit
+        }
+    }
+    return Total
+}
+
+ChemistryClass.prototype.Consume = function (Vessel, Spec, Amount) {
+    if (Spec.Air && this.RecipeAirAvailable(Vessel)) return
+    let Left = Amount
+    if (Spec.Key !== undefined) {
+        const Kind = this[Spec.Key]
+        if (typeof Kind === "number") {
+            for (const List of [Vessel.Solids, Vessel.Liquids, Vessel.Gases]) {
+                for (const Item of List) {
+                    if (Item.Kind !== Kind || Left <= 0) continue
+                    const Take = Math.min(Item.Volume, Left)
+                    Item.Volume -= Take
+                    Left -= Take
+                }
+            }
+        }
+    }
+    if (Left > 0.0001 && Spec.Ion) {
+        const Aq = this.FindAqueous(Vessel)
+        if (Aq && Aq.Ions) {
+            const Take = Math.min(Aq.Ions[Spec.Ion] || 0, Left * IonUnit)
+            Aq.Ions[Spec.Ion] = (Aq.Ions[Spec.Ion] || 0) - Take
+        }
+    }
+}
+
+ChemistryClass.prototype.Produce = function (Vessel, Spec, Amount) {
+    if (Amount <= 0.001) return
+    if (Spec.Ion) {
+        const Aq = this.FindAqueous(Vessel)
+        if (Aq) {
+            if (!Aq.Ions) Aq.Ions = {}
+            Aq.Ions[Spec.Ion] = (Aq.Ions[Spec.Ion] || 0) + Amount * IonUnit
+        }
+        return
+    }
+    const Kind = this[Spec.Key]
+    const Compound = typeof Kind === "number" ? globalThis.Chemicals[Kind] : null
+    if (!Compound) return
+    this.AddChemical(Vessel, Compound, Amount)
+}
+
+ChemistryClass.prototype.StepRecipes = function (Dt) {
+    for (const V of this.Physics.Vessels) {
+        if (V.IsDestroyed) continue
+        if (!V.Solids.length && !V.Liquids.length && !V.Gases.length) continue
+        const TempBoost = 1 + Math.max(0, (V.Temperature - 22) * 0.015)
+        const StirBoost = V.Stirring ? 3.0 : 1.0
+        const OxygenBoost = this.Physics.AirComposition === "Oxygen" ? 1.6 : 1.0
+        const EffDt = Dt * TempBoost * StirBoost
+        const Spark = V.IgniteTimer > 0 || V.Burning || V.Temperature > 220 || (V.Heating && V.Temperature >= 70)
+
+        for (const R of globalThis.Recipes) {
+            if (V.IsDestroyed) break
+            if (R.MinTemp !== undefined && V.Temperature < R.MinTemp) continue
+            if (R.MaxTemp !== undefined && V.Temperature > R.MaxTemp) continue
+            if (R.Wet && V.TotalLiquidVolume < 3) continue
+            if (R.Ignite && !Spark) continue
+
+            let Ready = true
+            if (R.Catalysts) {
+                for (const C of R.Catalysts) {
+                    if (this.GetAmount(V, C) < (C.Min ?? 0.1)) {
+                        Ready = false
+                        break
+                    }
+                }
+            }
+            if (!Ready) continue
+
+            let Extent = R.Rate * EffDt * (R.Ignite ? OxygenBoost : 1)
+            for (const Re of R.Reactants) {
+                Extent = Math.min(Extent, this.GetAmount(V, Re) / Re.Amt)
+                if (Extent <= 0.012) break
+            }
+            if (!(Extent > 0.012)) continue
+
+            for (const Re of R.Reactants) this.Consume(V, Re, Re.Amt * Extent)
+            for (const Pr of R.Products) this.Produce(V, Pr, Pr.Ratio * Extent)
+
+            if (R.Heat) {
+                V.Temperature = Math.max(-20, Math.min(R.HeatCap ?? 300, V.Temperature + R.Heat * Extent))
+            }
+            if (R.Fizz && V.TotalLiquidVolume > 0.2) this.Fizz(V, R.Fizz)
+            if (R.Flame) this.EmitFlames(V, R.Flame, !!R.Blue)
+            if (R.Smoke) this.Puff(V, R.Smoke, 0.5)
+            if (R.Ignite) V.IgniteTimer = Math.max(V.IgniteTimer, 0.4)
+
+            if (R.Power) {
+                this.Detonate(V, Math.min(3, R.Power * (0.5 + Extent * 0.1)), R.Equation)
+            } else {
+                this.SetEquation(R.Equation)
+            }
+            if (R.Exclusive) break
+        }
+
+        V.Liquids = V.Liquids.filter(L => L.Volume > 0.05)
+        V.Solids = V.Solids.filter(S => S.Volume > 0.05)
+        V.Gases = V.Gases.filter(G => G.Volume > 0.05)
+    }
+}
+
+const BaseTick = ChemistryClass.prototype.Tick
+
+ChemistryClass.prototype.Tick = function (Dt) {
+    BaseTick.call(this, Dt)
+    this.StepRecipes(Dt)
+}

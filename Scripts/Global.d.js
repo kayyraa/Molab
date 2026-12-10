@@ -1,0 +1,1660 @@
+const Icon = document.querySelector(".Icon")
+
+new Task("HideIcon", () => {
+    Icon.style.filter = "blur(32px)"
+    Icon.style.opacity = "0"
+    setTimeout(() => Icon.remove(), 250)
+})
+
+Remote.On("Document", "Click MouseDown TouchStart", () => Task.Get("HideIcon").Start(), { Once: true })
+
+const Canvas = document.querySelector(".Canvas")
+const FpsNav = document.querySelector(".FpsNav")
+const TopDrawer = document.querySelector(".TopDrawer")
+const DrawerCollapse = document.querySelector(".DrawerCollapse")
+const CircleButtons = document.querySelectorAll(".CircleBtn")
+const ShelfTabs = document.querySelectorAll(".ShelfTab")
+const ShelfRail = document.querySelector(".ShelfRail")
+const SearchInput = document.querySelector(".SearchInput")
+const ActiveIndicator = document.querySelector(".ActiveIndicator")
+const ReactionBanner = document.querySelector(".ReactionBanner")
+const HistoryToggle = document.querySelector(".HistoryToggle")
+const ReactionHistory = document.querySelector(".ReactionHistory")
+const Popover = document.querySelector(".Popover")
+const ContextMenu = document.querySelector(".ContextMenu")
+const LabelsBtn = document.querySelector(".LabelsBtn")
+const LabelUnitBtn = document.querySelector(".LabelUnitBtn")
+const ResetBtn = document.querySelector(".ResetBtn")
+const SettingsBtn = document.querySelector(".SettingsBtn")
+const SettingsModal = document.querySelector(".SettingsModal")
+const ModalClose = document.querySelector(".ModalClose")
+const ReportModal = document.querySelector(".ReportModal")
+const ReportClose = document.querySelector(".ReportClose")
+const ReportBtn = document.querySelector(".ReportBtn")
+const ReportBody = document.querySelector(".ReportBody")
+const LabTempRange = document.querySelector(".LabTempRange")
+const LabTempVal = document.querySelector(".LabTempVal")
+const SpeedButtons = document.querySelectorAll(".SpeedBtn")
+const AirButtons = document.querySelectorAll(".AirBtn")
+const ExplosionsToggle = document.querySelector(".ExplosionsToggle")
+const ZoomInBtn = document.getElementById("ZoomIn")
+const ZoomOutBtn = document.getElementById("ZoomOut")
+
+let CursorTooltip = document.querySelector(".CursorTooltip")
+if (!CursorTooltip) {
+    CursorTooltip = document.createElement("div")
+    CursorTooltip.className = "CursorTooltip"
+    document.body.appendChild(CursorTooltip)
+}
+
+const IsSmallScreen = () => window.innerWidth <= 760 || matchMedia("(pointer: coarse)").matches
+
+let ShelfScrollQueued = 0
+let ShelfScrollRaf = 0
+function FlushShelfScroll() {
+    ShelfScrollRaf = 0
+    if (ShelfScrollQueued === 0) return
+    ShelfRail.scrollLeft += ShelfScrollQueued
+    ShelfScrollQueued = 0
+}
+ShelfRail.addEventListener("wheel", Event => {
+    let Dx = Event.deltaX
+    let Dy = Event.deltaY
+    if (Event.deltaMode === 1) {
+        Dx *= 16
+        Dy *= 16
+    } else if (Event.deltaMode === 2) {
+        Dx *= ShelfRail.clientWidth
+        Dy *= ShelfRail.clientWidth
+    }
+    const Delta = Math.abs(Dx) > Math.abs(Dy) ? Dx : Dy
+    if (Math.abs(Delta) < 0.1) return
+    Event.preventDefault()
+    ShelfScrollQueued += Delta
+    if (!ShelfScrollRaf) ShelfScrollRaf = requestAnimationFrame(FlushShelfScroll)
+}, { passive: false })
+
+const AppRenderer = new globalThis.Renderer(Canvas)
+const AppPhysics = new globalThis.Physics()
+AppRenderer.Physics = AppPhysics
+AppRenderer.Start()
+
+globalThis.OnRendererReady = () => {
+    try { RenderShelf() } catch (E) {}
+}
+
+let CamTargetDist = AppRenderer.CamDist
+let CamTargetPos = [...AppRenderer.CamTarget]
+let CamSmooth = 0.14
+let ZoomHold = 0
+
+function ClampCamTarget() {
+    CamTargetPos[0] = Math.max(-5.5, Math.min(5.5, CamTargetPos[0]))
+    CamTargetPos[2] = Math.max(-3.2, Math.min(3.2, CamTargetPos[2]))
+}
+
+function ZoomBy(Delta) {
+    CamTargetDist = Math.max(globalThis.CamMinDist, Math.min(globalThis.CamMaxDist, CamTargetDist + Delta))
+}
+
+function FormatFormula(Parts) {
+    if (!Parts || !Parts.length) return ""
+    return Parts.map(Part => {
+        const Match = Part.match(/^([A-Za-z()]+)-(\d+)$/)
+        return Match ? `${Match[1]}<sub>${Match[2]}</sub>` : Part
+    }).join("")
+}
+
+const VialArtCache = new Map()
+
+function GetReagentJarArt(Chem, Index) {
+    if (Chem.Image) return Chem.Image
+    const CacheKey = Chem.Name + "|3dj"
+    if (VialArtCache.has(CacheKey)) return VialArtCache.get(CacheKey)
+    const Url = globalThis.Create3DReagentJarUrl(Chem, Index)
+    VialArtCache.set(CacheKey, Url)
+    return Url
+}
+
+function LoadFavorites() {
+    try {
+        const Raw = localStorage.getItem("MolabFavorites")
+        if (Raw) return new Set(JSON.parse(Raw))
+    } catch {}
+    return new Set(["Water", "Hcl", "NaohSolid", "CopperMetal", "Magnesium", "PermanganateSolid", "Ethanol", "Agno3Solid"])
+}
+
+const FavoritesSet = LoadFavorites()
+
+function SaveFavorites() {
+    try { localStorage.setItem("MolabFavorites", JSON.stringify([...FavoritesSet])) } catch {}
+}
+
+function NormalizeEquation(Text) {
+    return Text.replace(/\s*\([^()]*\)\s*$/, "").replace(/\s+/g, "")
+}
+
+function GetReactionList(Item, Type) {
+    const Entries = new Map()
+    for (const Eq of Item.Reactions ?? []) {
+        Entries.set(NormalizeEquation(Eq), { Text: Eq, Note: "" })
+    }
+    if (Type === "Chemical" && Item.Key) {
+        for (const Recipe of globalThis.Recipes ?? []) {
+            const Involved = Recipe.Reactants.some(R => R.Key === Item.Key)
+                || Recipe.Products.some(P => P.Key === Item.Key)
+                || (Recipe.Catalysts ?? []).some(C => C.Key === Item.Key)
+            if (!Involved) continue
+            Entries.set(NormalizeEquation(Recipe.Equation), { Text: Recipe.Equation, Note: Recipe.Note ?? "" })
+        }
+    }
+    return [...Entries.values()]
+}
+
+function SpawnDefaultBench() {
+    AppPhysics.Clear()
+    AppPhysics.AddVessel("Beaker250", [-1.9, 0, 0.12])
+    AppPhysics.AddVessel("Erlenmeyer250", [0.1, 0, -0.22])
+    AppPhysics.AddVessel("TestTube", [1.8, 0, 0.20])
+}
+
+SpawnDefaultBench()
+
+let CurrentDrawer = null
+let CurrentChemCategory = "Solid"
+let InteractionMode = "Hand"
+let ActiveChemical = globalThis.Chemicals.find(C => C.Name === "Water") ?? globalThis.Chemicals[0]
+let ActiveTool = "Hand"
+let HeldConsumable = null
+let HeldPhColor = null
+let HeldPhText = ""
+let TubeStartVessel = null
+let SearchQuery = ""
+let PendingPourVessel = null
+let PendingPourRelY = 0.5
+
+function ComputeAddDose(Chemical, Vessel, RelativeY = 0.5) {
+    if (!Chemical || !Vessel) return { Ml: 0, Mol: 0 }
+    let Recipient = Vessel
+    if (Vessel.IsFunnel && Vessel.ParentVessel && !Vessel.ParentVessel.IsDestroyed) {
+        Recipient = Vessel.ParentVessel
+    }
+    const IsGas = Chemical.State === "Gas"
+    const Cap = Math.max(0.01, Recipient.EffectiveCapacity ?? Recipient.Capacity ?? 100)
+    const T = Math.max(0, Math.min(1, RelativeY))
+    const TargetFill = Cap * T
+    const Current = IsGas
+        ? (Recipient.TotalGasVolume ?? 0)
+        : (Recipient.TotalVolume ?? 0)
+    let Desired = Math.max(0, TargetFill - Current)
+    if (!IsGas) Desired = Math.min(Desired, Math.max(0, Recipient.RemainingCapacity))
+    else Desired = Math.min(Desired, Math.max(0, Cap - Current))
+    if (Desired > 0 && Desired < 0.1) Desired = 0.1
+    const Density = Chemical.Density ?? 1
+    const MolarMass = Chemical.MolarMass ?? 18
+    const Mol = MolarMass > 0 ? (Desired * Density) / MolarMass : 0
+    return { Ml: Desired, Mol, TargetFill }
+}
+
+function UpdateActiveIndicator() {
+    ActiveIndicator.innerHTML = ""
+    const Dot = document.createElement("span")
+    Dot.className = "ActiveDot"
+    const Text = document.createElement("span")
+    if (InteractionMode === "Pour" && ActiveChemical) {
+        const [R, G, B] = ActiveChemical.Color.map(V => Math.round(V * 255))
+        Dot.style.background = `rgb(${R}, ${G}, ${B})`
+        Text.textContent = `Pour: ${ActiveChemical.Name}`
+    } else if (InteractionMode === "Tool") {
+        Dot.style.background = ActiveTool === "Match" ? "#ea580c" : ActiveTool === "PhPaper" ? "#fde047" : "#ffffff"
+        const ToolObj = globalThis.Tools.find(T => T.Id === ActiveTool)
+        Text.textContent = `Tool: ${ToolObj?.Name ?? (ActiveTool === "Cork" ? "Cork" : "Move")}`
+    } else if (InteractionMode === "Connect") {
+        Dot.style.background = "#bae6fd"
+        Text.textContent = TubeStartVessel ? "Tap 2nd vessel to link tube" : "Tap 1st vessel to link tube"
+    } else {
+        Dot.style.background = "#ffffff"
+        Text.textContent = "Tool: Move / Pour"
+    }
+    ActiveIndicator.append(Dot, Text)
+}
+
+ActiveIndicator.addEventListener("click", () => {
+    InteractionMode = "Hand"
+    ActiveTool = "Hand"
+    TubeStartVessel = null
+    UpdateActiveIndicator()
+    RenderShelf()
+})
+
+let PopCurrentTab = "Properties"
+let PopCurrentItem = null
+let PopCurrentType = null
+
+function ShowPopover(Item, Type, AnchorRect) {
+    PopCurrentItem = Item
+    PopCurrentType = Type
+    RenderPopoverContent()
+    const PopW = Math.min(300, window.innerWidth - 24)
+    Popover.style.width = `${PopW}px`
+    const Left = Math.max(12, Math.min(window.innerWidth - PopW - 12, AnchorRect.left + AnchorRect.width * 0.5 - PopW * 0.5))
+    const ArrowX = Math.max(20, Math.min(PopW - 20, (AnchorRect.left + AnchorRect.width * 0.5) - Left))
+    Popover.style.setProperty("--PopArrowLeft", `${ArrowX}px`)
+    Popover.style.left = `${Left}px`
+    Popover.style.top = `${Math.min(window.innerHeight - 220, AnchorRect.bottom + 12)}px`
+    Popover.classList.add("Visible")
+}
+
+function RenderPopoverContent() {
+    const Item = PopCurrentItem
+    const Type = PopCurrentType
+    if (!Item) return
+    Popover.innerHTML = ""
+
+    const Tabs = document.createElement("div")
+    Tabs.className = "PopTabs"
+    const TabProp = document.createElement("button")
+    TabProp.className = "PopTab" + (PopCurrentTab === "Properties" ? " Active" : "")
+    TabProp.textContent = "Properties"
+    TabProp.addEventListener("click", () => {
+        PopCurrentTab = "Properties"
+        RenderPopoverContent()
+    })
+    Tabs.append(TabProp)
+
+    const Entries = GetReactionList(Item, Type)
+    const ReactCount = Entries.length
+    if (ReactCount > 0) {
+        const TabReact = document.createElement("button")
+        TabReact.className = "PopTab" + (PopCurrentTab === "Reactions" ? " Active" : "")
+        TabReact.textContent = `Reactions ${ReactCount}`
+        TabReact.addEventListener("click", () => {
+            PopCurrentTab = "Reactions"
+            RenderPopoverContent()
+        })
+        Tabs.append(TabReact)
+    } else if (PopCurrentTab === "Reactions") {
+        PopCurrentTab = "Properties"
+    }
+    Popover.append(Tabs)
+
+    if (PopCurrentTab === "Properties") {
+        const Head = document.createElement("div")
+        Head.className = "PopHead"
+        const HeadLeft = document.createElement("div")
+        HeadLeft.className = "PopHeadLeft"
+        if (Type === "Chemical") {
+            const Star = document.createElement("button")
+            Star.className = "PopStar" + (FavoritesSet.has(Item.Key) ? " Active" : "")
+            Star.innerHTML = FavoritesSet.has(Item.Key) ? "&#9733;" : "&#9734;"
+            Star.addEventListener("click", () => {
+                if (FavoritesSet.has(Item.Key)) FavoritesSet.delete(Item.Key)
+                else FavoritesSet.add(Item.Key)
+                SaveFavorites()
+                Star.className = "PopStar" + (FavoritesSet.has(Item.Key) ? " Active" : "")
+                Star.innerHTML = FavoritesSet.has(Item.Key) ? "&#9733;" : "&#9734;"
+                RenderShelf()
+            })
+            HeadLeft.append(Star)
+        }
+        const Title = document.createElement("span")
+        Title.className = "PopoverTitle"
+        Title.textContent = Item.Name
+        HeadLeft.append(Title)
+        Head.append(HeadLeft)
+        if (Item.MolarMass) {
+            const Molar = document.createElement("span")
+            Molar.className = "PopMolar"
+            Molar.textContent = `${Item.MolarMass}`
+            Head.append(Molar)
+        }
+        Popover.append(Head)
+
+        const Sub = document.createElement("div")
+        Sub.className = "PopoverFormula"
+        if (Item.Formula) Sub.innerHTML = FormatFormula(Item.Formula)
+        else Sub.textContent = Item.Material ?? ""
+        Popover.append(Sub)
+
+        let Rows = []
+        if (Type === "Chemical") {
+            Rows = [
+                ["Density (g/cm³)", `${Item.Density ?? 1}`],
+                ["Solubility (g/100mL)", `${Item.Solubility ?? 0}`]
+            ]
+        } else if (Type === "Vessel") {
+            Rows = [
+                ["Capacity", `${Item.EffectiveCapacity ?? Item.Capacity} mL`],
+                ["Width (Dia)", `${Item.WidthCm} cm`],
+                ["Height", `${Item.HeightCm} cm`],
+                ["Max Temp", `${Item.MaxTemp} °C`]
+            ]
+        } else {
+            Rows = [
+                ["Dimensions", `${Item.WidthCm} × ${Item.HeightCm} cm`],
+                ["Role", Item.Role]
+            ]
+        }
+        for (const [Label, Val] of Rows) {
+            const Row = document.createElement("div")
+            Row.className = "PopoverRow"
+            const K = document.createElement("span")
+            K.textContent = Label
+            const V = document.createElement("strong")
+            V.textContent = Val
+            Row.append(K, V)
+            Popover.append(Row)
+        }
+
+        if (Item.Melt != null && Item.Boil != null) {
+            const Thermal = document.createElement("div")
+            Thermal.className = "PopThermal"
+            const MeltPart = document.createElement("span")
+            MeltPart.innerHTML = `&#128167; ${Item.Melt}&deg;C`
+            const BoilPart = document.createElement("span")
+            BoilPart.innerHTML = `&#9832; ${Item.Boil}&deg;C`
+            Thermal.append(MeltPart, BoilPart)
+            Popover.append(Thermal)
+        }
+    } else {
+        const List = document.createElement("div")
+        List.className = "PopReactionsList"
+        for (const Entry of Entries) {
+            const Row = document.createElement("div")
+            Row.className = "PopReactionItem"
+            const Main = document.createElement("div")
+            Main.textContent = Entry.Text
+            Row.append(Main)
+            if (Entry.Note) {
+                const Note = document.createElement("div")
+                Note.style.fontSize = "10px"
+                Note.style.opacity = "0.62"
+                Note.style.marginTop = "2px"
+                Note.textContent = Entry.Note
+                Row.append(Note)
+            }
+            List.append(Row)
+        }
+        Popover.append(List)
+    }
+}
+
+function HidePopover() {
+    Popover.classList.remove("Visible")
+    PopCurrentItem = null
+}
+
+function FindOpenSpot() {
+    const Offsets = [0, -1.8, 1.8, -3.4, 3.4, -4.8, 4.8]
+    for (const X of Offsets) {
+        for (const Z of [0.1, -0.65, 0.75]) {
+            const OccupiedV = AppPhysics.Vessels.some(V => Math.hypot(V.Position[0] - X, V.Position[2] - Z) < 1.25)
+            const OccupiedE = AppPhysics.Equipment.some(E => Math.hypot(E.Position[0] - X, E.Position[2] - Z) < 1.25)
+            if (!OccupiedV && !OccupiedE) return [X, 0, Z]
+        }
+    }
+    return [(Math.random() - 0.5) * 4, 0, (Math.random() - 0.5) * 1.4]
+}
+
+function RenderShelf() {
+    ShelfRail.innerHTML = ""
+    ShelfRail.classList.remove("ApparatusGrid")
+    const Query = SearchQuery.trim().toLowerCase()
+
+    if (CurrentDrawer === "Apparatus") {
+        ShelfRail.classList.add("ApparatusGrid")
+        const Row1 = document.createElement("div")
+        Row1.className = "ApparatusRow"
+        for (const Spec of globalThis.Vessels) {
+            if (Query && !Spec.Name.toLowerCase().includes(Query)) continue
+            const Card = document.createElement("div")
+            Card.className = "ShelfCard"
+            const Img = document.createElement("img")
+            Img.src = Spec.Image
+            Img.alt = Spec.Name
+            const Label = document.createElement("span")
+            Label.className = "ShelfLabel"
+            Label.textContent = Spec.ShortName
+            const Sub = document.createElement("span")
+            Sub.className = "ShelfSub"
+            Sub.textContent = `${Spec.Capacity}mL`
+            const Info = document.createElement("button")
+            Info.className = "InfoBtn"
+            Info.textContent = "i"
+            Info.addEventListener("click", Event => {
+                Event.stopPropagation()
+                ShowPopover(Spec, "Vessel", Card.getBoundingClientRect())
+            })
+            Card.append(Info, Img, Label, Sub)
+            Card.addEventListener("click", () => {
+                HidePopover()
+                const Spot = FindOpenSpot()
+                const Added = AppPhysics.AddVessel(Spec.Kind, Spot)
+                Added.Highlight = 0.8
+                if (IsSmallScreen()) ToggleDrawer(false)
+            })
+            Row1.append(Card)
+        }
+
+        const Row2 = document.createElement("div")
+        Row2.className = "ApparatusRow"
+        for (const Spec of globalThis.Equipment) {
+            if (Query && !Spec.Name.toLowerCase().includes(Query)) continue
+            const Card = document.createElement("div")
+            Card.className = "ShelfCard"
+            const Img = document.createElement("img")
+            Img.src = Spec.Image
+            Img.alt = Spec.Name
+            const Label = document.createElement("span")
+            Label.className = "ShelfLabel"
+            Label.textContent = Spec.ShortName
+            const Sub = document.createElement("span")
+            Sub.className = "ShelfSub"
+            Sub.textContent = Spec.Category === "Cooler" ? "0°C" : Spec.TargetTemp > 22 ? `${Spec.TargetTemp}°C` : Spec.Category
+            const Info = document.createElement("button")
+            Info.className = "InfoBtn"
+            Info.textContent = "i"
+            Info.addEventListener("click", Event => {
+                Event.stopPropagation()
+                ShowPopover(Spec, "Equipment", Card.getBoundingClientRect())
+            })
+            Card.append(Info, Img, Label, Sub)
+            Card.addEventListener("click", () => {
+                HidePopover()
+                if (Spec.IsConnector) {
+                    InteractionMode = "Connect"
+                    ActiveTool = "GlassTube"
+                    TubeStartVessel = null
+                    UpdateActiveIndicator()
+                    ToggleDrawer(false)
+                    return
+                }
+                if (Spec.IsToolAction === "Cork") {
+                    InteractionMode = "Tool"
+                    ActiveTool = "Cork"
+                    UpdateActiveIndicator()
+                    ToggleDrawer(false)
+                    return
+                }
+                const Spot = FindOpenSpot()
+                const Added = AppPhysics.AddEquipment(Spec.Kind, Spot)
+                Added.Highlight = 0.8
+                if (IsSmallScreen()) ToggleDrawer(false)
+            })
+            Row2.append(Card)
+        }
+        ShelfRail.append(Row1, Row2)
+        return
+    }
+
+    if (CurrentDrawer === "Chemicals") {
+        globalThis.Chemicals.forEach((Chem, Index) => {
+            const IsFav = FavoritesSet.has(Chem.Key)
+            if (CurrentChemCategory === "Favorites" && !IsFav) return
+            if (CurrentChemCategory === "Organic" && !Chem.Organic) return
+            if (CurrentChemCategory === "Mixture" && !Chem.IsMixture) return
+            if (CurrentChemCategory === "Solid" && (Chem.State !== "Particle" || Chem.IsMixture)) return
+            if (CurrentChemCategory === "Liquid" && (Chem.State !== "Liquid" || Chem.IsMixture)) return
+            if (CurrentChemCategory === "Gas" && Chem.State !== "Gas") return
+
+            const FormulaFlat = Chem.Formula.map(Part => Part.replace("-", "")).join("")
+            if (Query && !Chem.Name.toLowerCase().includes(Query) && !FormulaFlat.toLowerCase().includes(Query)) return
+
+            const Card = document.createElement("div")
+            Card.className = "VialCard" + (InteractionMode === "Pour" && ActiveChemical === Chem ? " Active" : "")
+            Card.title = Chem.Name
+
+            const Img = document.createElement("img")
+            Img.className = "VialArt"
+            Img.src = GetReagentJarArt(Chem, Index)
+            Img.alt = Chem.Name
+
+            const FormulaEl = document.createElement("span")
+            FormulaEl.className = "VialFormula" + (FormulaFlat.length >= 6 ? " Compact" : "")
+            FormulaEl.innerHTML = FormatFormula(Chem.Formula)
+            const Lum = Chem.Color[0] * 0.299 + Chem.Color[1] * 0.587 + Chem.Color[2] * 0.114
+            const LightFill = Lum > 0.58 && (Chem.Transparency ?? 0) < 0.65 && Chem.State !== "Gas"
+            FormulaEl.style.color = LightFill ? "rgba(18, 32, 54, 0.94)" : "rgba(255, 255, 255, 0.98)"
+            FormulaEl.style.textShadow = LightFill ? "none" : "0 1px 3px rgba(6, 18, 38, 0.75)"
+
+            const Info = document.createElement("button")
+            Info.className = "InfoBtn"
+            Info.textContent = "i"
+            Info.addEventListener("click", Event => {
+                Event.stopPropagation()
+                ShowPopover(Chem, "Chemical", Card.getBoundingClientRect())
+            })
+
+            Card.append(Info, Img, FormulaEl)
+            Card.addEventListener("click", () => {
+                HidePopover()
+                ActiveChemical = Chem
+                InteractionMode = "Pour"
+                ActiveTool = "Hand"
+                TubeStartVessel = null
+                UpdateActiveIndicator()
+                RenderShelf()
+                if (IsSmallScreen()) ToggleDrawer(false)
+            })
+            ShelfRail.append(Card)
+        })
+        return
+    }
+
+    if (CurrentDrawer === "Tools") {
+        for (const Tool of globalThis.Tools) {
+            if (Query && !Tool.Name.toLowerCase().includes(Query)) continue
+            const Card = document.createElement("div")
+            Card.className = "ShelfCard" + (InteractionMode === "Tool" && ActiveTool === Tool.Id ? " Active" : "")
+            const Img = document.createElement("img")
+            Img.src = Tool.Image
+            Img.alt = Tool.Name
+            const Label = document.createElement("span")
+            Label.className = "ShelfLabel"
+            Label.textContent = Tool.ShortName
+            Card.append(Img, Label)
+            Card.addEventListener("click", () => {
+                HidePopover()
+                InteractionMode = Tool.Id === "Hand" ? "Hand" : "Tool"
+                ActiveTool = Tool.Id
+                TubeStartVessel = null
+                UpdateActiveIndicator()
+                RenderShelf()
+                ToggleDrawer(false)
+            })
+            ShelfRail.append(Card)
+        }
+    }
+}
+
+function ToggleDrawer(ForceState) {
+    const Open = ForceState ?? !TopDrawer.classList.contains("Open")
+    TopDrawer.classList.toggle("Open", Open)
+    if (!Open) {
+        CurrentDrawer = null
+        CircleButtons.forEach(Btn => Btn.classList.remove("Active"))
+        HidePopover()
+    }
+}
+
+DrawerCollapse.addEventListener("click", () => ToggleDrawer(false))
+
+CircleButtons.forEach(Btn => {
+    Btn.addEventListener("click", Event => {
+        Event.stopPropagation()
+        const DrawerName = Btn.dataset.drawer
+        if (CurrentDrawer === DrawerName && TopDrawer.classList.contains("Open")) {
+            ToggleDrawer(false)
+            return
+        }
+        CurrentDrawer = DrawerName
+        TopDrawer.dataset.mode = DrawerName
+        CircleButtons.forEach(B => B.classList.toggle("Active", B === Btn))
+        HidePopover()
+        HideContextMenu()
+        RenderShelf()
+        ToggleDrawer(true)
+    })
+})
+
+ShelfTabs.forEach(Tab => {
+    Tab.addEventListener("click", () => {
+        ShelfTabs.forEach(Item => Item.classList.remove("Active"))
+        Tab.classList.add("Active")
+        CurrentChemCategory = Tab.dataset.cat
+        HidePopover()
+        RenderShelf()
+    })
+})
+
+SearchInput.addEventListener("input", () => {
+    SearchQuery = SearchInput.value
+    RenderShelf()
+})
+
+LabelsBtn.addEventListener("click", () => {
+    AppRenderer.ShowLabels = !AppRenderer.ShowLabels
+    LabelsBtn.classList.toggle("Active", AppRenderer.ShowLabels)
+})
+
+LabelUnitBtn.addEventListener("click", () => {
+    const Cycle = { mL: "g", g: "mol", mol: "mL" }
+    AppRenderer.LabelUnit = Cycle[AppRenderer.LabelUnit] ?? "mL"
+    LabelUnitBtn.textContent = AppRenderer.LabelUnit
+})
+
+ResetBtn.addEventListener("click", () => {
+    SpawnDefaultBench()
+    HidePopover()
+    HideContextMenu()
+})
+
+HistoryToggle.addEventListener("click", () => {
+    ReactionHistory.classList.toggle("Open")
+    UpdateReactionHistoryUi()
+})
+
+function UpdateReactionHistoryUi() {
+    ReactionHistory.innerHTML = ""
+    const List = AppPhysics.Chemistry.ReactionHistory
+    if (!List.length) {
+        const Empty = document.createElement("div")
+        Empty.className = "HistoryRow"
+        Empty.textContent = "No reactions recorded yet."
+        ReactionHistory.append(Empty)
+        return
+    }
+    for (const Eq of List) {
+        const Row = document.createElement("div")
+        Row.className = "HistoryRow"
+        Row.textContent = Eq
+        ReactionHistory.append(Row)
+    }
+}
+
+SettingsBtn.addEventListener("click", () => {
+    HideContextMenu()
+    SettingsModal.classList.add("Visible")
+})
+
+ModalClose.addEventListener("click", () => {
+    SettingsModal.classList.remove("Visible")
+})
+
+ReportClose.addEventListener("click", () => {
+    ReportModal.classList.remove("Visible")
+})
+
+ReportBtn.addEventListener("click", () => {
+    SettingsModal.classList.remove("Visible")
+    GenerateLabReport()
+    ReportModal.classList.add("Visible")
+})
+
+function GenerateLabReport() {
+    ReportBody.innerHTML = ""
+    const NowDate = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })
+    const NowTime = new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
+
+    const Header = document.createElement("div")
+    Header.className = "DocHeader"
+    Header.innerHTML = `
+      <p class="DocOrg">Department of Chemistry &bull; Quantitative Simulation Laboratory</p>
+      <h2 class="DocTitle">Laboratory Experiment &amp; Reaction Report</h2>
+      <div class="DocMetaGrid">
+        <div><strong>Date:</strong> ${NowDate} (${NowTime})</div>
+        <div><strong>Atmosphere:</strong> ${AppPhysics.AirComposition} Air</div>
+        <div><strong>Ambient Temperature:</strong> ${AppPhysics.AmbientTemperature}&deg;C</div>
+        <div><strong>Pressure:</strong> 1.00 atm</div>
+      </div>
+    `
+    ReportBody.append(Header)
+
+    const SecReactions = document.createElement("div")
+    SecReactions.className = "DocSection"
+    SecReactions.innerHTML = `<h3 class="DocSectionHeading">I. Chemical Equations &amp; Synthesis History</h3>`
+    const History = AppPhysics.Chemistry.ReactionHistory
+    if (!History.length) {
+        SecReactions.innerHTML += `<p style="font-style: italic; color: #64748b;">No chemical reactions have been triggered in this experiment cycle.</p>`
+    } else {
+        const Table = document.createElement("table")
+        Table.className = "DocTable"
+        Table.innerHTML = `
+          <thead>
+            <tr>
+              <th style="width: 38px;">#</th>
+              <th>Balanced Chemical Equation</th>
+              <th style="width: 140px;">Classification</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${History.map((Eq, Idx) => `
+              <tr>
+                <td>${Idx + 1}</td>
+                <td><strong>${Eq}</strong></td>
+                <td>${ClassifyEquation(Eq)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        `
+        const Wrap = document.createElement("div")
+        Wrap.className = "DocTableWrap"
+        Wrap.append(Table)
+        SecReactions.append(Wrap)
+    }
+    ReportBody.append(SecReactions)
+
+    const SecInventory = document.createElement("div")
+    SecInventory.className = "DocSection"
+    SecInventory.innerHTML = `<h3 class="DocSectionHeading">II. Bench Glassware &amp; Vessel Contents</h3>`
+    const Vessels = AppPhysics.Vessels.filter(V => !V.IsDestroyed)
+    if (!Vessels.length) {
+        SecInventory.innerHTML += `<p style="font-style: italic; color: #64748b;">No vessels present on benchtop.</p>`
+    } else {
+        const Table = document.createElement("table")
+        Table.className = "DocTable"
+        Table.innerHTML = `
+          <thead>
+            <tr>
+              <th>Apparatus / Vessel</th>
+              <th>Temp (&deg;C)</th>
+              <th>Pressure</th>
+              <th>Status</th>
+              <th>Composition &amp; Reagents</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${Vessels.map(V => {
+                const Summary = AppPhysics.Chemistry.SummarizeVessel(V)
+                const CompStr = Summary.length
+                    ? Summary.map(S => `${S.Formula.map(P => P.replace("-", "")).join("")} (${S.Amount.toFixed(1)}mL)`).join(", ")
+                    : "Empty"
+                return `
+                  <tr>
+                    <td><strong>${V.Name}</strong>${V.Label ? ` &ldquo;${V.Label}&rdquo;` : ""}</td>
+                    <td>${Math.round(V.Temperature)}&deg;C</td>
+                    <td>${V.Pressure.toFixed(2)} atm</td>
+                    <td>${V.Sealed ? "Sealed (Stoppered)" : "Open Vessel"}</td>
+                    <td>${CompStr}</td>
+                  </tr>
+                `
+            }).join("")}
+          </tbody>
+        `
+        const Wrap = document.createElement("div")
+        Wrap.className = "DocTableWrap"
+        Wrap.append(Table)
+        SecInventory.append(Wrap)
+    }
+    ReportBody.append(SecInventory)
+
+    const SignBlock = document.createElement("div")
+    SignBlock.className = "DocSignBlock"
+    SignBlock.innerHTML = `
+      <div class="DocSignLine">
+        Principal Investigator / Instructor Signature
+      </div>
+    `
+    ReportBody.append(SignBlock)
+}
+
+function ClassifyEquation(Eq) {
+    if (Eq.includes("Esterification") || Eq.includes("Acetylation")) return "Esterification"
+    if (Eq.includes("Fermentation")) return "Fermentation"
+    if (Eq.includes("Saponification")) return "Saponification"
+    if (Eq.includes("Oxidation")) return "Oxidation"
+    if (Eq.includes("Bromination")) return "Addition Reaction"
+    if (Eq.includes("Benedict")) return "Redox Test"
+    if (Eq.includes("Synthesis")) return "Combination"
+    if (Eq.includes("Redox")) return "Redox"
+    if (Eq.includes("Explosion") || Eq.includes("Burning") || Eq.includes("Combustion") || Eq.includes("Detonation")) return "Combustion / Redox"
+    if (Eq.includes("Neutralization") || Eq.includes("H⁺ + OH⁻")) return "Acid-Base Neutralization"
+    if (Eq.includes("Precipitate") || Eq.includes("↓")) return "Precipitation"
+    if (Eq.includes("Thermite")) return "High-Exotherm Thermite"
+    if (Eq.includes("Dehydration")) return "Acid Dehydration"
+    if (Eq.includes("Sublimation") || Eq.includes("Condensation")) return "Phase Change"
+    if (Eq.includes("→") || Eq.includes("decomp")) return "Decomposition"
+    return "Chemical Reaction"
+}
+
+LabTempRange.addEventListener("input", () => {
+    const Val = Number(LabTempRange.value)
+    AppPhysics.AmbientTemperature = Val
+    LabTempVal.textContent = `${Val}°C`
+})
+
+SpeedButtons.forEach(Btn => {
+    Btn.addEventListener("click", () => {
+        SpeedButtons.forEach(B => B.classList.remove("Active"))
+        Btn.classList.add("Active")
+        AppPhysics.TimeScale = Number(Btn.dataset.speed)
+    })
+})
+
+AirButtons.forEach(Btn => {
+    Btn.addEventListener("click", () => {
+        AirButtons.forEach(B => B.classList.remove("Active"))
+        Btn.classList.add("Active")
+        AppPhysics.AirComposition = Btn.dataset.air
+    })
+})
+
+ExplosionsToggle.addEventListener("click", () => {
+    AppPhysics.ExplosionsEnabled = !AppPhysics.ExplosionsEnabled
+    ExplosionsToggle.classList.toggle("Active", AppPhysics.ExplosionsEnabled)
+    ExplosionsToggle.textContent = AppPhysics.ExplosionsEnabled ? "ON" : "OFF"
+})
+
+function BindZoomButton(Button, Dir) {
+    if (!Button) return
+    const Stop = () => { ZoomHold = 0 }
+    Button.addEventListener("pointerdown", Event => {
+        Event.preventDefault()
+        Event.stopPropagation()
+        ZoomBy(Dir * 0.7)
+        ZoomHold = Dir
+        try { Button.setPointerCapture(Event.pointerId) } catch {}
+    })
+    Button.addEventListener("pointerup", Stop)
+    Button.addEventListener("pointercancel", Stop)
+    Button.addEventListener("lostpointercapture", Stop)
+    Button.addEventListener("contextmenu", Event => Event.preventDefault())
+}
+
+BindZoomButton(ZoomInBtn, -1)
+BindZoomButton(ZoomOutBtn, 1)
+
+let MenuTarget = null
+let MenuHovering = false
+let HoverCandidate = null
+let HoverTimer = 0
+let HideMenuTimer = 0
+
+function RgbToHex(Rgb) {
+    if (!Rgb) return "#ffffff"
+    const Hex = V => Math.round(Math.max(0, Math.min(1, V)) * 255).toString(16).padStart(2, "0")
+    return `#${Hex(Rgb[0])}${Hex(Rgb[1])}${Hex(Rgb[2])}`
+}
+
+function HexToRgb(HexStr) {
+    const Clean = HexStr.replace("#", "")
+    return [
+        parseInt(Clean.slice(0, 2), 16) / 255,
+        parseInt(Clean.slice(2, 4), 16) / 255,
+        parseInt(Clean.slice(4, 6), 16) / 255
+    ]
+}
+
+function AddSliderRow(Parent, LabelText, Value, Min, Max, Step, Unit, OnChange) {
+    const Row = document.createElement("div")
+    Row.className = "MenuRow"
+    const Lab = document.createElement("label")
+    Lab.textContent = LabelText
+    const Input = document.createElement("input")
+    Input.type = "range"
+    Input.min = String(Min)
+    Input.max = String(Max)
+    Input.step = String(Step)
+    Input.value = String(Value)
+    const Val = document.createElement("span")
+    Val.className = "MenuVal"
+    Val.textContent = `${Number(Value).toFixed(Step >= 1 ? 0 : 2)}${Unit}`
+    Input.addEventListener("input", () => {
+        const Num = Number(Input.value)
+        Val.textContent = `${Num.toFixed(Step >= 1 ? 0 : 2)}${Unit}`
+        OnChange(Num)
+    })
+    Row.append(Lab, Input, Val)
+    Parent.append(Row)
+}
+
+function OpenContextMenu(Target) {
+    if (!Target || Target.IsDestroyed) return
+    MenuTarget = Target
+    ContextMenu.innerHTML = ""
+
+    const Header = document.createElement("div")
+    Header.className = "MenuHeader"
+    const Title = document.createElement("span")
+    Title.className = "MenuTitle"
+    Title.textContent = Target.Name
+    const HeadBtns = document.createElement("div")
+    HeadBtns.className = "MenuHeadBtns"
+    const DelBtn = document.createElement("button")
+    DelBtn.className = "MenuDelete"
+    DelBtn.textContent = "Remove"
+    DelBtn.addEventListener("click", () => {
+        if (Target.ClassName === "Vessel") AppPhysics.RemoveVessel(Target)
+        else AppPhysics.RemoveEquipment(Target)
+        HideContextMenu()
+    })
+    const CloseBtn = document.createElement("button")
+    CloseBtn.className = "MenuClose"
+    CloseBtn.innerHTML = "&times;"
+    CloseBtn.addEventListener("click", () => HideContextMenu())
+    HeadBtns.append(DelBtn, CloseBtn)
+    Header.append(Title, HeadBtns)
+    ContextMenu.append(Header)
+
+    const LabelInput = document.createElement("input")
+    LabelInput.className = "MenuInput"
+    LabelInput.type = "text"
+    LabelInput.placeholder = "Custom label..."
+    LabelInput.value = Target.Label ?? ""
+    LabelInput.addEventListener("input", () => {
+        Target.Label = LabelInput.value
+    })
+    ContextMenu.append(LabelInput)
+
+    if (Target.ClassName === "Apparatus") {
+        if (Target.Category === "Heater") {
+            const Actions = document.createElement("div")
+            Actions.className = "MenuActions"
+            const PowerBtn = document.createElement("button")
+            PowerBtn.className = "MenuBtn" + (Target.Active ? " Active" : "")
+            PowerBtn.textContent = Target.Active ? "Flame: ON" : "Flame: OFF"
+            PowerBtn.addEventListener("click", () => {
+                Target.Active = !Target.Active
+                PowerBtn.classList.toggle("Active", Target.Active)
+                PowerBtn.textContent = Target.Active ? "Flame: ON" : "Flame: OFF"
+            })
+            Actions.append(PowerBtn)
+            ContextMenu.append(Actions)
+            AddSliderRow(ContextMenu, "Temp", Target.TargetTemp, 50, 1500, 10, "°C", Val => {
+                Target.TargetTemp = Val
+            })
+            AddSliderRow(ContextMenu, "Size", Target.Scale, 0.6, 1.6, 0.05, "x", Val => { Target.Scale = Val })
+        } else if (Target.Category === "Cooler") {
+            AddSliderRow(ContextMenu, "Temp", Target.TargetTemp, -20, 20, 1, "°C", Val => {
+                Target.TargetTemp = Val
+            })
+            AddSliderRow(ContextMenu, "Size", Target.Scale, 0.6, 1.6, 0.05, "x", Val => { Target.Scale = Val })
+        } else if (Target.Kind === "Stand") {
+            AddSliderRow(ContextMenu, "Ring Height", Target.RingHeight ?? 1.05, 0.45, 2.0, 0.05, "m", Val => {
+                Target.RingHeight = Val
+            })
+            AddSliderRow(ContextMenu, "Size", Target.Scale, 0.6, 1.6, 0.05, "x", Val => { Target.Scale = Val })
+        } else if (Target.Kind === "Tripod") {
+            AddSliderRow(ContextMenu, "Size", Target.Scale, 0.6, 1.6, 0.05, "x", Val => { Target.Scale = Val })
+        }
+    } else {
+        const Actions = document.createElement("div")
+        Actions.className = "MenuActions"
+        if (Target.Sealable) {
+            const CorkBtn = document.createElement("button")
+            CorkBtn.className = "MenuBtn" + (Target.Sealed ? " Active" : "")
+            CorkBtn.textContent = Target.Sealed ? "Uncork" : "Cork Lid"
+            CorkBtn.addEventListener("click", () => {
+                Target.Sealed = !Target.Sealed
+                CorkBtn.classList.toggle("Active", Target.Sealed)
+                CorkBtn.textContent = Target.Sealed ? "Uncork" : "Cork Lid"
+            })
+            Actions.append(CorkBtn)
+        }
+        const EmptyBtn = document.createElement("button")
+        EmptyBtn.className = "MenuBtn"
+        EmptyBtn.textContent = "Empty"
+        EmptyBtn.addEventListener("click", () => {
+            Target.Liquids.length = 0
+            Target.Solids.length = 0
+            Target.Gases.length = 0
+            Target.Mixed = false
+            Target.Burning = false
+            Target.IgniteTimer = 0
+        })
+        Actions.append(EmptyBtn)
+        ContextMenu.append(Actions)
+
+        AddSliderRow(ContextMenu, "Size", Target.Scale, 0.6, 1.6, 0.05, "x", Val => { Target.Scale = Val })
+        AddSliderRow(ContextMenu, "Width", Target.WidthScale, 0.6, 1.6, 0.05, "x", Val => { Target.WidthScale = Val })
+        AddSliderRow(ContextMenu, "Height", Target.HeightScale, 0.6, 1.6, 0.05, "x", Val => { Target.HeightScale = Val })
+    }
+
+    const ColorRow = document.createElement("div")
+    ColorRow.className = "MenuRow"
+    const ColorLabel = document.createElement("label")
+    ColorLabel.textContent = "Color"
+    const Swatches = document.createElement("div")
+    Swatches.className = "MenuColors"
+    for (const Hex of ["#60a5fa", "#34d399", "#fbbf24", "#f87171", "#c084fc"]) {
+        const Btn = document.createElement("button")
+        Btn.className = "Swatch"
+        Btn.style.background = Hex
+        Btn.addEventListener("click", () => { Target.CustomColor = HexToRgb(Hex) })
+        Swatches.append(Btn)
+    }
+    const Picker = document.createElement("input")
+    Picker.className = "MenuColorPicker"
+    Picker.type = "color"
+    Picker.value = RgbToHex(Target.CustomColor)
+    Picker.addEventListener("input", () => { Target.CustomColor = HexToRgb(Picker.value) })
+    const ResetColBtn = document.createElement("button")
+    ResetColBtn.className = "MenuBtn"
+    ResetColBtn.textContent = "Auto"
+    ResetColBtn.addEventListener("click", () => { Target.CustomColor = null })
+    Swatches.append(Picker, ResetColBtn)
+    ColorRow.append(ColorLabel, Swatches)
+    ContextMenu.append(ColorRow)
+
+    PositionContextMenu(Target)
+    ContextMenu.classList.add("Visible")
+}
+
+function PositionContextMenu(Target) {
+    if (!Target || Target.IsDestroyed) return
+    if (IsSmallScreen()) {
+        ContextMenu.style.left = ""
+        ContextMenu.style.top = ""
+        return
+    }
+    const H = Target.EffectiveHeight ?? Target.Height ?? 1.0
+    const R = Target.EffectiveTopRadius ?? Target.EffectiveRadius ?? 0.5
+    const Pt = AppRenderer.ProjectToScreen(Target.Position[0] + R, Target.Position[1] + H * 0.75, Target.Position[2])
+    if (!Pt) return
+    const MenuW = ContextMenu.offsetWidth || 256
+    const Left = Math.max(12, Math.min(window.innerWidth - MenuW - 12, Pt.X + 18))
+    const Top = Math.max(56, Math.min(window.innerHeight - 320, Pt.Y - 40))
+    ContextMenu.style.left = `${Left}px`
+    ContextMenu.style.top = `${Top}px`
+}
+
+function HideContextMenu() {
+    MenuTarget = null
+    clearTimeout(HoverTimer)
+    clearTimeout(HideMenuTimer)
+    ContextMenu.classList.remove("Visible")
+}
+
+ContextMenu.addEventListener("pointerenter", () => {
+    MenuHovering = true
+    clearTimeout(HideMenuTimer)
+})
+
+ContextMenu.addEventListener("pointerleave", Event => {
+    if (Event.pointerType !== "mouse") return
+    MenuHovering = false
+    HideMenuTimer = setTimeout(() => {
+        if (!MenuHovering && !HoverCandidate) HideContextMenu()
+    }, 260)
+})
+
+document.addEventListener("pointerdown", Event => {
+    const InsidePopover = Popover.contains(Event.target)
+    if (Popover.classList.contains("Visible") && !InsidePopover && !Event.target.closest(".InfoBtn")) {
+        HidePopover()
+    }
+    if (TopDrawer.classList.contains("Open") && !TopDrawer.contains(Event.target) && !InsidePopover && !Event.target.closest(".CircleBtn")) {
+        ToggleDrawer(false)
+    }
+})
+
+UpdateActiveIndicator()
+RenderShelf()
+
+let GrabbedItem = null
+let GrabbedIsEquipment = false
+let Panning = false
+let PanLastX = 0
+let PanLastY = 0
+let GrabOffsetX = 0
+let GrabOffsetZ = 0
+let PouringActive = false
+let ToolTargetVessel = null
+let PointerX = 0
+let PointerY = 0
+let DownX = 0
+let DownY = 0
+let DownTime = 0
+const ActivePointers = new Map()
+let PinchDist = 0
+
+function ClearToolStates() {
+    for (const V of AppPhysics.Vessels) {
+        V.Stirring = false
+    }
+}
+
+function LightVessel(Vessel) {
+    if (!Vessel || Vessel.IsDestroyed) return
+    if (!Vessel.Sealed) Vessel.IgniteTimer = Math.max(Vessel.IgniteTimer || 0, 1.4)
+    Vessel.Highlight = 1
+}
+
+function FreezeVessel(Vessel) {
+    if (!Vessel || Vessel.IsDestroyed) return
+    Vessel.Temperature = Math.max(0, Vessel.Temperature - 45)
+    Vessel.Highlight = 0.8
+}
+
+function ReleaseGrab() {
+    if (GrabbedItem) {
+        GrabbedItem.Grabbed = false
+        GrabbedItem = null
+        GrabbedIsEquipment = false
+    }
+}
+
+function PinchDistance() {
+    const Pts = [...ActivePointers.values()]
+    if (Pts.length < 2) return 0
+    return Math.hypot(Pts[0].X - Pts[1].X, Pts[0].Y - Pts[1].Y)
+}
+
+function StartPan(Event) {
+    Panning = true
+    PanLastX = Event.clientX
+    PanLastY = Event.clientY
+}
+
+Canvas.addEventListener("contextmenu", Event => Event.preventDefault())
+
+Canvas.addEventListener("wheel", Event => {
+    Event.preventDefault()
+    ZoomBy(Event.deltaY * 0.006)
+}, { passive: false })
+
+Canvas.addEventListener("pointerdown", Event => {
+    HidePopover()
+    PointerX = Event.clientX
+    PointerY = Event.clientY
+    DownX = Event.clientX
+    DownY = Event.clientY
+    DownTime = performance.now()
+    ActivePointers.set(Event.pointerId, { X: Event.clientX, Y: Event.clientY })
+    try { Canvas.setPointerCapture(Event.pointerId) } catch {}
+
+    if (ActivePointers.size >= 2) {
+        ReleaseGrab()
+        Panning = false
+        PouringActive = false
+        PendingPourVessel = null
+        HideContextMenu()
+        PinchDist = PinchDistance()
+        return
+    }
+
+    if (Event.button === 1 || Event.button === 2) {
+        HideContextMenu()
+        StartPan(Event)
+        return
+    }
+
+    const HitV = AppRenderer.HitTestVessel(Event.clientX, Event.clientY)
+    const HitE = AppRenderer.HitTestEquipment(Event.clientX, Event.clientY)
+    const HitAnyVessel = HitV && (!HitE || HitV.Dist <= HitE.Dist)
+
+    if (InteractionMode === "Connect") {
+        if (HitV && HitV.Vessel.Sealable) {
+            if (!TubeStartVessel) {
+                TubeStartVessel = HitV.Vessel
+                HitV.Vessel.Highlight = 1
+                UpdateActiveIndicator()
+            } else if (TubeStartVessel !== HitV.Vessel) {
+                AppPhysics.AddConnector(TubeStartVessel, HitV.Vessel)
+                TubeStartVessel.Highlight = 1
+                HitV.Vessel.Highlight = 1
+                TubeStartVessel = null
+                InteractionMode = "Hand"
+                UpdateActiveIndicator()
+            }
+        } else if (!HitV && !HitE) {
+            StartPan(Event)
+        }
+        return
+    }
+
+    if (InteractionMode === "Hand") {
+        if (HitAnyVessel) {
+            if (Event.pointerType === "mouse") HideContextMenu()
+            GrabbedItem = HitV.Vessel
+            GrabbedIsEquipment = false
+            GrabbedItem.Grabbed = true
+            const BenchPt = AppRenderer.ScreenToBench(Event.clientX, Event.clientY, GrabbedItem.Position[1])
+            GrabOffsetX = GrabbedItem.Position[0] - BenchPt[0]
+            GrabOffsetZ = GrabbedItem.Position[2] - BenchPt[2]
+            GrabbedItem.TargetPos = [GrabbedItem.Position[0], GrabbedItem.Position[1], GrabbedItem.Position[2]]
+        } else if (HitE) {
+            if (Event.pointerType === "mouse") HideContextMenu()
+            GrabbedItem = HitE.Equipment
+            GrabbedIsEquipment = true
+            GrabbedItem.Grabbed = true
+            const BenchPt = AppRenderer.ScreenToBench(Event.clientX, Event.clientY, 0)
+            GrabOffsetX = GrabbedItem.Position[0] - BenchPt[0]
+            GrabOffsetZ = GrabbedItem.Position[2] - BenchPt[2]
+            GrabbedItem.TargetPos = [GrabbedItem.Position[0], GrabbedItem.Position[1], GrabbedItem.Position[2]]
+        } else {
+            HideContextMenu()
+            StartPan(Event)
+        }
+        return
+    }
+
+    if (InteractionMode === "Pour") {
+        if (HitV && !HitV.Vessel.Sealed && (ActiveChemical?.State === "Gas" || HitV.Vessel.RemainingCapacity > 0.05)) {
+            PouringActive = true
+            PendingPourVessel = HitV.Vessel
+            PendingPourRelY = HitV.RelativeY ?? 0.5
+        } else if (!HitV && !HitE) {
+            StartPan(Event)
+        }
+        return
+    }
+
+    if (InteractionMode === "Tool") {
+        if (ActiveTool === "Match") {
+            HeldConsumable = "Match"
+            if (HitV) LightVessel(HitV.Vessel)
+            else if (HitE && HitE.Equipment.HasFlame) {
+                HitE.Equipment.Active = true
+                HitE.Equipment.Highlight = 1
+            }
+            return
+        }
+        if (ActiveTool === "Freeze") {
+            HeldConsumable = "Freeze"
+            if (HitV) FreezeVessel(HitV.Vessel)
+            return
+        }
+        if (ActiveTool === "Dropper") {
+            if (HitV && !HitV.Vessel.Sealed && HitV.Vessel.RemainingCapacity > 0.05) {
+                AppPhysics.Pour(ActiveChemical ?? globalThis.Chemicals[0], HitV.Vessel, 1.2)
+                HitV.Vessel.Highlight = 0.8
+            } else if (!HitV && !HitE) {
+                StartPan(Event)
+            }
+            return
+        }
+        if (ActiveTool === "PhPaper") {
+            HeldConsumable = "PhPaper"
+            HeldPhColor = [0.3, 0.85, 0.35]
+            HeldPhText = "pH ~7"
+            if (HitV && HitV.Vessel.TotalLiquidVolume > 0.05) {
+                const Chem = AppPhysics.Chemistry
+                const Aq = HitV.Vessel.Liquids.find(L => Chem.Aqueous.has(L.Kind))
+                let Ph = 7
+                if (Aq && Aq.Ions) {
+                    const H = Aq.Ions["H+"] || 0
+                    const Oh = Aq.Ions["OH-"] || 0
+                    if (H > 0.01) Ph = Math.max(0.5, 7 - Math.log10(1 + H * 12))
+                    else if (Oh > 0.01) Ph = Math.min(14, 7 + Math.log10(1 + Oh * 12))
+                }
+                if (Ph < 3) HeldPhColor = [0.95, 0.18, 0.20]
+                else if (Ph < 6) HeldPhColor = [0.98, 0.60, 0.16]
+                else if (Ph < 8) HeldPhColor = [0.32, 0.88, 0.38]
+                else if (Ph < 11) HeldPhColor = [0.22, 0.60, 0.98]
+                else HeldPhColor = [0.42, 0.18, 0.82]
+                HeldPhText = `pH ~${Ph.toFixed(1)}`
+                HitV.Vessel.Highlight = 0.8
+            }
+            return
+        }
+        if (ActiveTool === "Thermometer") {
+            if (HitV) HitV.Vessel.Highlight = 0.8
+            else if (!HitE) StartPan(Event)
+            return
+        }
+        if (HitV) {
+            if (ActiveTool === "Cork") {
+                if (HitV.Vessel.Sealable) {
+                    HitV.Vessel.Sealed = !HitV.Vessel.Sealed
+                    HitV.Vessel.Highlight = 0.9
+                }
+                return
+            }
+            ToolTargetVessel = HitV.Vessel
+            if (ActiveTool === "Stir") {
+                ToolTargetVessel.Stirring = true
+            }
+        } else if (!HitE) {
+            StartPan(Event)
+        }
+    }
+})
+
+window.addEventListener("pointermove", Event => {
+    PointerX = Event.clientX
+    PointerY = Event.clientY
+
+    if (ActivePointers.has(Event.pointerId)) {
+        ActivePointers.set(Event.pointerId, { X: Event.clientX, Y: Event.clientY })
+        if (ActivePointers.size >= 2) {
+            const NewDist = PinchDistance()
+            if (PinchDist > 0 && NewDist > 0) {
+                const Ratio = PinchDist / NewDist
+                CamTargetDist = Math.max(globalThis.CamMinDist, Math.min(globalThis.CamMaxDist, CamTargetDist * Ratio))
+            }
+            PinchDist = NewDist
+            return
+        }
+    }
+
+    if (Panning) {
+        const Prev = AppRenderer.ScreenToBench(PanLastX, PanLastY, 0)
+        const Cur = AppRenderer.ScreenToBench(Event.clientX, Event.clientY, 0)
+        PanLastX = Event.clientX
+        PanLastY = Event.clientY
+        CamTargetPos[0] -= Cur[0] - Prev[0]
+        ClampCamTarget()
+        return
+    }
+
+    if (GrabbedItem) {
+        const BenchPt = AppRenderer.ScreenToBench(Event.clientX, Event.clientY, 0)
+        const NextX = Math.max(-6.2, Math.min(6.2, BenchPt[0] + GrabOffsetX))
+        const NextZ = Math.max(-2.6, Math.min(2.6, BenchPt[2] + GrabOffsetZ))
+        if (!GrabbedIsEquipment) {
+            GrabbedItem.SloshVx += (NextX - GrabbedItem.TargetPos[0]) * 6
+            GrabbedItem.SloshVz += (NextZ - GrabbedItem.TargetPos[2]) * 6
+        }
+        GrabbedItem.TargetPos[0] = NextX
+        GrabbedItem.TargetPos[2] = NextZ
+        return
+    }
+
+    if (PouringActive && PendingPourVessel) {
+        const HitV = AppRenderer.HitTestVessel(Event.clientX, Event.clientY)
+        if (HitV && HitV.Vessel === PendingPourVessel) {
+            PendingPourRelY = HitV.RelativeY ?? 0.5
+        } else {
+            const EffH = PendingPourVessel.EffectiveHeight
+            const Ray = AppRenderer.ScreenRay(Event.clientX, Event.clientY)
+            const T = (PendingPourVessel.Position[2] - Ray.Origin[2]) / (Ray.Direction[2] || 1)
+            const Y = Ray.Origin[1] + Ray.Direction[1] * T
+            PendingPourRelY = Math.max(0.02, Math.min(0.96, (Y - PendingPourVessel.Position[1]) / EffH))
+        }
+        return
+    }
+
+    if (Event.target !== Canvas) {
+        if (Event.pointerType === "mouse") HoverCandidate = null
+        return
+    }
+
+    const HitV = AppRenderer.HitTestVessel(Event.clientX, Event.clientY)
+    const HitE = AppRenderer.HitTestEquipment(Event.clientX, Event.clientY)
+    if (HitV) HitV.Vessel.Highlight = Math.max(HitV.Vessel.Highlight, 0.35)
+    if (HitE) HitE.Equipment.Highlight = Math.max(HitE.Equipment.Highlight, 0.35)
+
+    if (ToolTargetVessel) {
+        ClearToolStates()
+        if (HitV && HitV.Vessel === ToolTargetVessel && ActiveTool === "Stir") {
+            ToolTargetVessel.Stirring = true
+        }
+    }
+
+    if (Event.pointerType !== "mouse") return
+
+    const Closest = HitE && (!HitV || HitE.Dist < HitV.Dist)
+        ? HitE.Equipment
+        : HitV
+            ? HitV.Vessel
+            : null
+
+    if (Closest !== HoverCandidate) {
+        HoverCandidate = Closest
+        clearTimeout(HoverTimer)
+        clearTimeout(HideMenuTimer)
+        if (Closest && InteractionMode === "Hand") {
+            HoverTimer = setTimeout(() => {
+                if (HoverCandidate === Closest && !GrabbedItem && !Panning) {
+                    OpenContextMenu(Closest)
+                }
+            }, MenuTarget ? 60 : 220)
+        } else if (!Closest && MenuTarget) {
+            HideMenuTimer = setTimeout(() => {
+                if (!MenuHovering && !HoverCandidate) HideContextMenu()
+            }, 300)
+        }
+    }
+})
+
+function EndPointer(Event) {
+    const WasMulti = ActivePointers.size >= 2
+    ActivePointers.delete(Event.pointerId)
+    if (WasMulti) {
+        PinchDist = 0
+        if (ActivePointers.size === 1) {
+            const [Remaining] = ActivePointers.values()
+            Panning = true
+            PanLastX = Remaining.X
+            PanLastY = Remaining.Y
+        }
+        return
+    }
+
+    Panning = false
+    const Moved = Math.hypot(Event.clientX - DownX, Event.clientY - DownY)
+    const Quick = performance.now() - DownTime < 450
+
+    if (GrabbedItem) {
+        const Tapped = GrabbedItem
+        ReleaseGrab()
+        if (Event.pointerType !== "mouse" && Moved < 10 && Quick && InteractionMode === "Hand") {
+            OpenContextMenu(Tapped)
+        }
+    }
+
+    if (PouringActive && PendingPourVessel) {
+        const Dose = ComputeAddDose(ActiveChemical, PendingPourVessel, PendingPourRelY)
+        if (Dose.Ml > 0.01) {
+            AppPhysics.Pour(ActiveChemical, PendingPourVessel, Dose.Ml)
+            PendingPourVessel.Highlight = 1.0
+        }
+        PouringActive = false
+        PendingPourVessel = null
+    }
+
+    ToolTargetVessel = null
+    ClearToolStates()
+    if (HeldConsumable === "Match" || HeldConsumable === "PhPaper" || HeldConsumable === "Freeze") {
+        HeldConsumable = null
+        HeldPhColor = null
+        HeldPhText = ""
+        InteractionMode = "Hand"
+        ActiveTool = "Hand"
+        UpdateActiveIndicator()
+        RenderShelf()
+    }
+}
+
+window.addEventListener("pointerup", EndPointer)
+window.addEventListener("pointercancel", EndPointer)
+
+window.addEventListener("keydown", Event => {
+    if (Event.target && /^(input|textarea|select)$/i.test(Event.target.tagName ?? "")) return
+    if (Event.code === "Escape") {
+        InteractionMode = "Hand"
+        ActiveTool = "Hand"
+        TubeStartVessel = null
+        PouringActive = false
+        PendingPourVessel = null
+        UpdateActiveIndicator()
+        RenderShelf()
+        ToggleDrawer(false)
+        HideContextMenu()
+        SettingsModal.classList.remove("Visible")
+        ReportModal.classList.remove("Visible")
+    } else if (Event.code === "KeyL") {
+        AppRenderer.ShowLabels = !AppRenderer.ShowLabels
+        LabelsBtn.classList.toggle("Active", AppRenderer.ShowLabels)
+    } else if (Event.code === "Equal" || Event.code === "NumpadAdd") {
+        ZoomBy(-0.7)
+    } else if (Event.code === "Minus" || Event.code === "NumpadSubtract") {
+        ZoomBy(0.7)
+    } else if (Event.code === "ArrowLeft") {
+        CamTargetPos[0] -= 0.4
+        ClampCamTarget()
+    } else if (Event.code === "ArrowRight") {
+        CamTargetPos[0] += 0.4
+        ClampCamTarget()
+    }
+})
+
+window.addEventListener("resize", () => {
+    if (MenuTarget) PositionContextMenu(MenuTarget)
+    if (Popover.classList.contains("Visible")) HidePopover()
+})
+
+let LastTime = performance.now()
+
+function Frame(Now) {
+    const Dt = Now - LastTime
+    LastTime = Now
+    FpsNav.textContent = `${Dt.toFixed(1).padStart(4, "0")}ms`
+
+    const DtSec = Math.min(Dt * 0.001, 0.05)
+    const Smooth = 1 - Math.pow(1 - CamSmooth, DtSec * 60)
+    if (ZoomHold !== 0) ZoomBy(ZoomHold * DtSec * 6)
+
+    AppRenderer.CamDist += (CamTargetDist - AppRenderer.CamDist) * Smooth
+    AppRenderer.CamTarget[0] += (CamTargetPos[0] - AppRenderer.CamTarget[0]) * Smooth
+    AppRenderer.CamTarget[1] += (CamTargetPos[1] - AppRenderer.CamTarget[1]) * Smooth
+    AppRenderer.CamTarget[2] += (CamTargetPos[2] - AppRenderer.CamTarget[2]) * Smooth
+
+    if (MenuTarget && !IsSmallScreen()) PositionContextMenu(MenuTarget)
+
+    const HoverHit = AppRenderer.HitTestVessel(PointerX, PointerY)
+    AppRenderer.CursorPour = null
+
+    let TooltipText = ""
+    let TooltipVisible = false
+
+    if (HeldConsumable === "Match") {
+        AppRenderer.ActiveCursor = {
+            X: PointerX,
+            Y: PointerY,
+            Text: "Match",
+            Valid: !!HoverHit,
+            Color: "rgba(255, 140, 40, 0.95)",
+            DoseLabel: false
+        }
+        if (AppPhysics.Particles) {
+            const Bench = AppRenderer.ScreenToBench(PointerX, PointerY, 0.25)
+            if (Math.random() < 0.9) AppPhysics.Particles.EmitFlame(-1, Bench[0], 0.28, Bench[2], false, 0.55)
+            if (Math.random() < 0.55) AppPhysics.Particles.EmitSmoke(Bench[0], 0.34, Bench[2], [0.1, 0.1, 0.11], 1.0)
+        }
+        if (HoverHit) LightVessel(HoverHit.Vessel)
+    } else if (HeldConsumable === "Freeze") {
+        AppRenderer.ActiveCursor = {
+            X: PointerX,
+            Y: PointerY,
+            Text: "Freeze",
+            Valid: !!HoverHit,
+            Color: "rgba(140, 220, 255, 0.95)",
+            DoseLabel: false
+        }
+        if (HoverHit) FreezeVessel(HoverHit.Vessel)
+    } else if (HeldConsumable === "PhPaper") {
+        const [R, G, B] = (HeldPhColor || [0.3, 0.85, 0.35]).map(V => Math.round(V * 255))
+        AppRenderer.ActiveCursor = {
+            X: PointerX,
+            Y: PointerY,
+            Text: HeldPhText || "pH Paper",
+            Valid: true,
+            Color: `rgba(${R}, ${G}, ${B}, 0.95)`,
+            DoseLabel: false
+        }
+        TooltipText = HeldPhText || "pH Paper"
+        TooltipVisible = true
+    } else if (InteractionMode === "Tool" && ActiveTool === "Thermometer") {
+        if (HoverHit) {
+            TooltipText = `${HoverHit.Vessel.Temperature.toFixed(1)}°C  ${HoverHit.Vessel.Pressure.toFixed(2)} atm`
+            TooltipVisible = true
+            AppRenderer.ActiveCursor = {
+                X: PointerX,
+                Y: PointerY,
+                Valid: true,
+                Color: "rgba(240, 80, 80, 0.95)",
+                DoseLabel: false
+            }
+        } else {
+            TooltipText = "Aim at liquid or vessel"
+            TooltipVisible = true
+            AppRenderer.ActiveCursor = {
+                X: PointerX,
+                Y: PointerY,
+                Valid: false,
+                Color: "#ffffff",
+                DoseLabel: false
+            }
+        }
+    } else if (InteractionMode === "Connect") {
+        TooltipText = TubeStartVessel ? "Tap destination vessel" : "Tap source vessel"
+        TooltipVisible = true
+        AppRenderer.ActiveCursor = {
+            X: PointerX,
+            Y: PointerY,
+            Valid: !!HoverHit,
+            Color: "#bae6fd",
+            DoseLabel: false
+        }
+    } else if (InteractionMode === "Pour" && ActiveChemical) {
+        const ActiveVessel = PouringActive && PendingPourVessel ? PendingPourVessel : HoverHit?.Vessel
+        const ActiveRelY = PouringActive && PendingPourVessel ? PendingPourRelY : (HoverHit?.RelativeY ?? 0.5)
+
+        if (ActiveVessel) {
+            const V = ActiveVessel
+            const IsGas = ActiveChemical.State === "Gas"
+            if (V.Sealed) {
+                TooltipText = "Sealed (uncork first)"
+                TooltipVisible = true
+                AppRenderer.ActiveCursor = {
+                    X: PointerX,
+                    Y: PointerY,
+                    Valid: false,
+                    Color: "#ffffff",
+                    DoseLabel: false
+                }
+            } else if (!IsGas && V.RemainingCapacity <= 0.05) {
+                TooltipText = `Full (${V.EffectiveCapacity}mL)`
+                TooltipVisible = true
+                AppRenderer.ActiveCursor = {
+                    X: PointerX,
+                    Y: PointerY,
+                    Valid: false,
+                    Color: "#ffffff",
+                    DoseLabel: false
+                }
+            } else {
+                const Dose = ComputeAddDose(ActiveChemical, V, ActiveRelY)
+                const MlStr = Dose.Ml.toFixed(1)
+                const MolStr = Dose.Mol.toFixed(1)
+                const [R, G, B] = ActiveChemical.Color.map(Val => Math.round(Val * 255))
+                AppRenderer.ActiveCursor = {
+                    X: PointerX,
+                    Y: PointerY,
+                    Valid: true,
+                    Color: `rgb(${R}, ${G}, ${B})`,
+                    DoseLabel: true,
+                    Vessel: V,
+                    RelativeY: ActiveRelY,
+                    Chemical: ActiveChemical,
+                    DoseValues: { MlStr, MolStr }
+                }
+                V.Highlight = Math.max(V.Highlight, 0.55)
+            }
+        } else {
+            TooltipText = IsSmallScreen() ? "Tap a vessel" : "Aim at a vessel"
+            TooltipVisible = !IsSmallScreen() || PouringActive
+            AppRenderer.ActiveCursor = {
+                X: PointerX,
+                Y: PointerY,
+                Valid: false,
+                Color: "#ffffff",
+                DoseLabel: false
+            }
+        }
+    } else {
+        AppRenderer.ActiveCursor = null
+    }
+
+    if (TooltipVisible && TooltipText) {
+        CursorTooltip.textContent = TooltipText
+        const TipX = Math.min(PointerX, window.innerWidth - 180)
+        const TipY = Math.max(PointerY, 40)
+        CursorTooltip.style.left = `${TipX}px`
+        CursorTooltip.style.top = `${TipY}px`
+        CursorTooltip.classList.add("Visible")
+    } else {
+        CursorTooltip.classList.remove("Visible")
+    }
+
+    AppPhysics.Step(DtSec)
+
+    const Eq = AppPhysics.Chemistry.ActiveEquation
+    if (Eq) {
+        ReactionBanner.textContent = Eq
+        ReactionBanner.classList.add("Visible")
+        HistoryToggle.classList.add("Visible")
+    } else {
+        ReactionBanner.classList.remove("Visible")
+        if (!AppPhysics.Chemistry.ReactionHistory.length) {
+            HistoryToggle.classList.remove("Visible")
+        }
+    }
+
+    AppRenderer.Render(Now)
+    requestAnimationFrame(Frame)
+}
+
+requestAnimationFrame(Frame)
