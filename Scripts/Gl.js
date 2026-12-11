@@ -1,6 +1,133 @@
+globalThis.Quat = class Quat {
+    static Identity(Out = new Float32Array(4)) {
+        Out[0] = 0; Out[1] = 0; Out[2] = 0; Out[3] = 1
+        return Out
+    }
+
+    static Normalize(Q, Out = Q) {
+        const Len = Math.hypot(Q[0], Q[1], Q[2], Q[3])
+        if (Len < 1e-8) {
+            Out[0] = 0; Out[1] = 0; Out[2] = 0; Out[3] = 1
+            return Out
+        }
+        const Inv = 1 / Len
+        Out[0] = Q[0] * Inv
+        Out[1] = Q[1] * Inv
+        Out[2] = Q[2] * Inv
+        Out[3] = Q[3] * Inv
+        return Out
+    }
+
+    static Multiply(A, B, Out = new Float32Array(4)) {
+        const Ax = A[0], Ay = A[1], Az = A[2], Aw = A[3]
+        const Bx = B[0], By = B[1], Bz = B[2], Bw = B[3]
+        Out[0] = Aw * Bx + Ax * Bw + Ay * Bz - Az * By
+        Out[1] = Aw * By - Ax * Bz + Ay * Bw + Az * Bx
+        Out[2] = Aw * Bz + Ax * By - Ay * Bx + Az * Bw
+        Out[3] = Aw * Bw - Ax * Bx - Ay * By - Az * Bz
+        return Out
+    }
+
+    static FromAxisAngle(Axis, Angle, Out = new Float32Array(4)) {
+        const Half = Angle * 0.5
+        const S = Math.sin(Half)
+        const Len = Math.hypot(Axis[0], Axis[1], Axis[2]) || 1
+        Out[0] = (Axis[0] / Len) * S
+        Out[1] = (Axis[1] / Len) * S
+        Out[2] = (Axis[2] / Len) * S
+        Out[3] = Math.cos(Half)
+        return Out
+    }
+
+    static Conjugate(Q, Out = new Float32Array(4)) {
+        Out[0] = -Q[0]; Out[1] = -Q[1]; Out[2] = -Q[2]; Out[3] = Q[3]
+        return Out
+    }
+
+    static RotateVec(Q, V, Out = [0, 0, 0]) {
+        const Qx = Q[0], Qy = Q[1], Qz = Q[2], Qw = Q[3]
+        const Vx = V[0], Vy = V[1], Vz = V[2]
+        const Tx = 2 * (Qy * Vz - Qz * Vy)
+        const Ty = 2 * (Qz * Vx - Qx * Vz)
+        const Tz = 2 * (Qx * Vy - Qy * Vx)
+        Out[0] = Vx + Qw * Tx + (Qy * Tz - Qz * Ty)
+        Out[1] = Vy + Qw * Ty + (Qz * Tx - Qx * Tz)
+        Out[2] = Vz + Qw * Tz + (Qx * Ty - Qy * Tx)
+        return Out
+    }
+
+    static Integrate(Q, Omega, Dt, Out = Q) {
+        const Wx = Omega[0], Wy = Omega[1], Wz = Omega[2]
+        const Qx = Q[0], Qy = Q[1], Qz = Q[2], Qw = Q[3]
+        const Half = 0.5 * Dt
+        const Dx = (Wx * Qw + Wy * Qz - Wz * Qy) * Half
+        const Dy = (-Wx * Qz + Wy * Qw + Wz * Qx) * Half
+        const Dz = (Wx * Qy - Wy * Qx + Wz * Qw) * Half
+        const Dw = (-Wx * Qx - Wy * Qy - Wz * Qz) * Half
+        Out[0] = Qx + Dx
+        Out[1] = Qy + Dy
+        Out[2] = Qz + Dz
+        Out[3] = Qw + Dw
+        return Quat.Normalize(Out, Out)
+    }
+
+    static Slerp(A, B, T, Out = new Float32Array(4)) {
+        let Bx = B[0], By = B[1], Bz = B[2], Bw = B[3]
+        let Dot = A[0] * Bx + A[1] * By + A[2] * Bz + A[3] * Bw
+        if (Dot < 0) {
+            Dot = -Dot
+            Bx = -Bx; By = -By; Bz = -Bz; Bw = -Bw
+        }
+        if (Dot > 0.9995) {
+            Out[0] = A[0] + (Bx - A[0]) * T
+            Out[1] = A[1] + (By - A[1]) * T
+            Out[2] = A[2] + (Bz - A[2]) * T
+            Out[3] = A[3] + (Bw - A[3]) * T
+            return Quat.Normalize(Out, Out)
+        }
+        const Theta0 = Math.acos(Math.max(-1, Math.min(1, Dot)))
+        const Theta = Theta0 * T
+        const SinTheta = Math.sin(Theta)
+        const SinTheta0 = Math.sin(Theta0)
+        const S0 = Math.cos(Theta) - Dot * (SinTheta / SinTheta0)
+        const S1 = SinTheta / SinTheta0
+        Out[0] = S0 * A[0] + S1 * Bx
+        Out[1] = S0 * A[1] + S1 * By
+        Out[2] = S0 * A[2] + S1 * Bz
+        Out[3] = S0 * A[3] + S1 * Bw
+        return Out
+    }
+
+    static TransformInertiaInv(Q, InvILocal, Out = new Float32Array(9)) {
+        const X = Q[0], Y = Q[1], Z = Q[2], W = Q[3]
+        const X2 = X + X, Y2 = Y + Y, Z2 = Z + Z
+        const Xx = X * X2, Xy = X * Y2, Xz = X * Z2
+        const Yy = Y * Y2, Yz = Y * Z2, Zz = Z * Z2
+        const Wx = W * X2, Wy = W * Y2, Wz = W * Z2
+        const R00 = 1 - (Yy + Zz), R01 = Xy - Wz, R02 = Xz + Wy
+        const R10 = Xy + Wz, R11 = 1 - (Xx + Zz), R12 = Yz - Wx
+        const R20 = Xz - Wy, R21 = Yz + Wx, R22 = 1 - (Xx + Yy)
+        const Ix = InvILocal[0], Iy = InvILocal[1], Iz = InvILocal[2]
+        Out[0] = R00 * R00 * Ix + R01 * R01 * Iy + R02 * R02 * Iz
+        Out[1] = R00 * R10 * Ix + R01 * R11 * Iy + R02 * R12 * Iz
+        Out[2] = R00 * R20 * Ix + R01 * R21 * Iy + R02 * R22 * Iz
+        Out[3] = Out[1]
+        Out[4] = R10 * R10 * Ix + R11 * R11 * Iy + R12 * R12 * Iz
+        Out[5] = R10 * R20 * Ix + R11 * R21 * Iy + R12 * R22 * Iz
+        Out[6] = Out[2]
+        Out[7] = Out[5]
+        Out[8] = R20 * R20 * Ix + R21 * R21 * Iy + R22 * R22 * Iz
+        return Out
+    }
+}
+
 globalThis.Mat4 = class Mat4 {
-    static Identity() {
-        return new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+    static Identity(Out = new Float32Array(16)) {
+        Out[0] = 1; Out[1] = 0; Out[2] = 0; Out[3] = 0
+        Out[4] = 0; Out[5] = 1; Out[6] = 0; Out[7] = 0
+        Out[8] = 0; Out[9] = 0; Out[10] = 1; Out[11] = 0
+        Out[12] = 0; Out[13] = 0; Out[14] = 0; Out[15] = 1
+        return Out
     }
 
     static Perspective(Fov, Aspect, Near, Far, Out = new Float32Array(16)) {
@@ -119,6 +246,31 @@ globalThis.Mat4 = class Mat4 {
         return Out
     }
 
+    static ComposeFromQuat(Out, Pos, Q, Sx = 1, Sy = 1, Sz = 1) {
+        const X = Q[0], Y = Q[1], Z = Q[2], W = Q[3]
+        const X2 = X + X, Y2 = Y + Y, Z2 = Z + Z
+        const Xx = X * X2, Xy = X * Y2, Xz = X * Z2
+        const Yy = Y * Y2, Yz = Y * Z2, Zz = Z * Z2
+        const Wx = W * X2, Wy = W * Y2, Wz = W * Z2
+        Out[0] = (1 - (Yy + Zz)) * Sx
+        Out[1] = (Xy + Wz) * Sx
+        Out[2] = (Xz - Wy) * Sx
+        Out[3] = 0
+        Out[4] = (Xy - Wz) * Sy
+        Out[5] = (1 - (Xx + Zz)) * Sy
+        Out[6] = (Yz + Wx) * Sy
+        Out[7] = 0
+        Out[8] = (Xz + Wy) * Sz
+        Out[9] = (Yz - Wx) * Sz
+        Out[10] = (1 - (Xx + Yy)) * Sz
+        Out[11] = 0
+        Out[12] = Pos[0]
+        Out[13] = Pos[1]
+        Out[14] = Pos[2]
+        Out[15] = 1
+        return Out
+    }
+
     static TransformPoint(M, X, Y, Z) {
         return [
             M[0] * X + M[4] * Y + M[8] * Z + M[12],
@@ -128,7 +280,7 @@ globalThis.Mat4 = class Mat4 {
     }
 }
 
-globalThis.ShapeIds = { Cylinder: 0, Conical: 1, Round: 2, Tube: 3, Dish: 4, Watch: 5, Bottle: 6, Funnel: 7 }
+globalThis.ShapeIds = { Cylinder: 0, Conical: 1, Round: 2, Tube: 3, Dish: 4, Watch: 5, Bottle: 6, Funnel: 7, Separatory: 8 }
 globalThis.EquipTypes = {
     BunsenBurner: 0,
     SpiritLamp: 1,
@@ -146,6 +298,7 @@ globalThis.GlApi = class GlApi {
         this.Gl = Canvas.getContext("webgl2", { antialias: true, alpha: false, powerPreference: "high-performance" })
         if (!this.Gl) throw new Error("WebGL2 not available")
         this.Uniforms = new WeakMap()
+        this.Warned = new Set()
     }
 
     get Context() {
@@ -169,10 +322,26 @@ globalThis.GlApi = class GlApi {
         for (let I = 0; I < Count; I++) {
             const Info = Gl.getActiveUniform(Program, I)
             const Name = Info.name.replace(/\[0\]$/, "")
-            Locs[Name] = { Location: Gl.getUniformLocation(Program, Name), Type: Info.type }
+            Locs[Name] = { Location: Gl.getUniformLocation(Program, Name), Type: Info.type, Size: Info.size }
         }
         this.Uniforms.set(Program, Locs)
         return Program
+    }
+
+    #Warn(Key, Message, Val) {
+        if (this.Warned.has(Key)) return
+        this.Warned.add(Key)
+        console.warn(`[GlApi.Set] Uniform "${Key}" ${Message}; skipped.`, Val)
+    }
+
+    #IsValidVector(Val, MinLength) {
+        if (Val === undefined || Val === null) return false
+        if (typeof Val === "number" || typeof Val === "string" || typeof Val === "boolean") return false
+        if (typeof Val.length !== "number" || Val.length < MinLength) return false
+        for (let I = 0; I < Val.length; I++) {
+            if (!Number.isFinite(Val[I])) return false
+        }
+        return true
     }
 
     Set(Program, Values) {
@@ -184,23 +353,56 @@ globalThis.GlApi = class GlApi {
             const Entry = Locs[Key]
             if (!Entry) continue
             const Val = Values[Key]
-            if (Val instanceof WebGLTexture) {
-                Gl.activeTexture(Gl.TEXTURE0 + Unit)
-                Gl.bindTexture(Gl.TEXTURE_2D, Val)
-                Gl.uniform1i(Entry.Location, Unit++)
-            } else if (typeof Val === "number") {
-                if (Entry.Type === Gl.INT || Entry.Type === Gl.BOOL) Gl.uniform1i(Entry.Location, Val | 0)
-                else Gl.uniform1f(Entry.Location, Val)
-            } else if (Entry.Type === Gl.FLOAT_MAT4) {
-                Gl.uniformMatrix4fv(Entry.Location, false, Val)
-            } else if (Entry.Type === Gl.FLOAT_MAT3) {
-                Gl.uniformMatrix3fv(Entry.Location, false, Val)
-            } else if (Entry.Type === Gl.FLOAT_VEC4) {
-                Gl.uniform4fv(Entry.Location, Val)
-            } else if (Entry.Type === Gl.FLOAT_VEC2) {
-                Gl.uniform2fv(Entry.Location, Val)
-            } else {
-                Gl.uniform3fv(Entry.Location, Val)
+            if (Val === undefined || Val === null) {
+                this.#Warn(Key, `is ${Val}`, Val)
+                continue
+            }
+            try {
+                if (Val instanceof WebGLTexture) {
+                    Gl.activeTexture(Gl.TEXTURE0 + Unit)
+                    Gl.bindTexture(Gl.TEXTURE_2D, Val)
+                    Gl.uniform1i(Entry.Location, Unit++)
+                } else if (typeof Val === "number" || typeof Val === "boolean") {
+                    const Num = Number(Val)
+                    if (!Number.isFinite(Num)) {
+                        this.#Warn(Key, "is not a finite number", Val)
+                        continue
+                    }
+                    if (Entry.Type === Gl.INT || Entry.Type === Gl.BOOL) Gl.uniform1i(Entry.Location, Num | 0)
+                    else Gl.uniform1f(Entry.Location, Num)
+                } else if (Entry.Type === Gl.FLOAT_MAT4) {
+                    if (!this.#IsValidVector(Val, 16)) {
+                        this.#Warn(Key, "is not a valid mat4", Val)
+                        continue
+                    }
+                    Gl.uniformMatrix4fv(Entry.Location, false, Val)
+                } else if (Entry.Type === Gl.FLOAT_MAT3) {
+                    if (!this.#IsValidVector(Val, 9)) {
+                        this.#Warn(Key, "is not a valid mat3", Val)
+                        continue
+                    }
+                    Gl.uniformMatrix3fv(Entry.Location, false, Val)
+                } else if (Entry.Type === Gl.FLOAT_VEC4) {
+                    if (!this.#IsValidVector(Val, 4)) {
+                        this.#Warn(Key, "is not a valid vec4 (or vec4 array)", Val)
+                        continue
+                    }
+                    Gl.uniform4fv(Entry.Location, Val)
+                } else if (Entry.Type === Gl.FLOAT_VEC2) {
+                    if (!this.#IsValidVector(Val, 2)) {
+                        this.#Warn(Key, "is not a valid vec2 (or vec2 array)", Val)
+                        continue
+                    }
+                    Gl.uniform2fv(Entry.Location, Val)
+                } else {
+                    if (!this.#IsValidVector(Val, 3)) {
+                        this.#Warn(Key, "is not a valid vec3", Val)
+                        continue
+                    }
+                    Gl.uniform3fv(Entry.Location, Val)
+                }
+            } catch (Err) {
+                this.#Warn(Key, `threw ${Err?.message ?? Err}`, Val)
             }
         }
     }

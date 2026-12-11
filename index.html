@@ -16,7 +16,10 @@
         <script type="module" src="Scripts/Physics.js"></script>
         <script type="module" src="Scripts/Gl.js"></script>
         <script type="module" src="Scripts/Geometry.js"></script>
+        <script type="module" src="Scripts/Post.js"></script>
         <script type="module" src="Scripts/Renderer.js"></script>
+        <script type="module" src="Scripts/Pour.js"></script>
+        <script type="module" src="Scripts/Valve.js"></script>
         <script type="module" src="Scripts/Global.d.js"></script>
         <title>Molab</title>
     </head>
@@ -40,15 +43,39 @@
             <div class="DrawerBody">
                 <div class="ChemControls">
                     <div class="TabGroup">
-                        <button class="ShelfTab" data-cat="Mixture" type="button">Mixture</button>
-                        <button class="ShelfTab Active" data-cat="Solid" type="button">Solid</button>
-                        <button class="ShelfTab" data-cat="Liquid" type="button">Liquid</button>
-                        <button class="ShelfTab" data-cat="Gas" type="button">Gas</button>
-                        <button class="ShelfTab" data-cat="Organic" type="button">Organic</button>
-                        <button class="ShelfTab StarTab" data-cat="Favorites" type="button" title="Favorites">&#9734;</button>
+                        <button class="ShelfTab Active" data-cat="Solid" type="button">Solids</button>
+                        <button class="ShelfTab" data-cat="Liquid" type="button">Liquids</button>
+                        <button class="ShelfTab" data-cat="Gas" type="button">Gases</button>
                     </div>
+                    <button class="ShelfTab SeparateTab" data-cat="Organic" type="button">Organic</button>
+                    <button class="ShelfTab SeparateTab StarTab" data-cat="Favorites" type="button" title="Favorites">&#9734;</button>
                     <div class="SearchWrap">
                         <input class="SearchInput" type="text" placeholder="Search..." spellcheck="false">
+                    </div>
+                </div>
+                <div class="SolidBuilderBar">
+                    <div class="SolidModeGroup">
+                        <button class="SolidModeBtn Active" data-solid-mode="Pour" type="button">Powder</button>
+                        <button class="SolidModeBtn" data-solid-mode="Object" type="button">Solid Part</button>
+                    </div>
+                    <div class="SolidPartSpecs">
+                        <div class="SolidShapeGroup">
+                            <button class="ShapePickBtn Active" data-shape="Rod" type="button">Rod</button>
+                            <button class="ShapePickBtn" data-shape="Strip" type="button">Strip</button>
+                            <button class="ShapePickBtn" data-shape="Wire" type="button">Wire</button>
+                            <button class="ShapePickBtn" data-shape="Cube" type="button">Cube</button>
+                            <button class="ShapePickBtn" data-shape="Sphere" type="button">Sphere</button>
+                        </div>
+                        <label class="SpecSliderWrap">
+                            <span>Dia</span>
+                            <input class="SpecDiaRange" type="range" min="0.03" max="0.22" step="0.01" value="0.07">
+                            <strong class="SpecDiaVal">7mm</strong>
+                        </label>
+                        <label class="SpecSliderWrap">
+                            <span>Len</span>
+                            <input class="SpecLenRange" type="range" min="0.25" max="2.4" step="0.05" value="1.55">
+                            <strong class="SpecLenVal">16cm</strong>
+                        </label>
                     </div>
                 </div>
                 <div class="ShelfRail"></div>

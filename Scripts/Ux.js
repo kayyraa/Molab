@@ -4,6 +4,13 @@ const CircleButtons = document.querySelectorAll(".CircleBtn")
 const ShelfTabs = document.querySelectorAll(".ShelfTab")
 const ShelfRail = document.querySelector(".ShelfRail")
 const SearchInput = document.querySelector(".SearchInput")
+const SolidBuilderBar = document.querySelector(".SolidBuilderBar")
+const SolidModeButtons = document.querySelectorAll(".SolidModeBtn")
+const ShapePickButtons = document.querySelectorAll(".ShapePickBtn")
+const SpecDiaRange = document.querySelector(".SpecDiaRange")
+const SpecDiaVal = document.querySelector(".SpecDiaVal")
+const SpecLenRange = document.querySelector(".SpecLenRange")
+const SpecLenVal = document.querySelector(".SpecLenVal")
 const ActiveIndicator = document.querySelector(".ActiveIndicator")
 const ReactionHistory = document.querySelector(".ReactionHistory")
 const HistoryToggle = document.querySelector(".HistoryToggle")
@@ -54,10 +61,53 @@ ShelfRail.addEventListener("wheel", Event => {
 
 let CurrentDrawer = null
 let CurrentChemCategory = "Solid"
+let SolidSpawnMode = "Pour"
+let SolidSpawnShape = "Rod"
+let SolidSpawnRadius = 0.07
+let SolidSpawnLength = 1.55
 let SearchQuery = ""
 let PopCurrentTab = "Properties"
 let PopCurrentItem = null
 let PopCurrentType = null
+
+function SyncSolidBuilderUi() {
+    const ShowBar = CurrentDrawer === "Chemicals" && (CurrentChemCategory === "Solid" || CurrentChemCategory === "Organic" || CurrentChemCategory === "Favorites")
+    TopDrawer.dataset.solidBar = ShowBar ? "true" : "false"
+    if (SolidBuilderBar) SolidBuilderBar.dataset.solidMode = SolidSpawnMode
+    SolidModeButtons.forEach(Btn => Btn.classList.toggle("Active", Btn.dataset.solidMode === SolidSpawnMode))
+    ShapePickButtons.forEach(Btn => Btn.classList.toggle("Active", Btn.dataset.shape === SolidSpawnShape))
+    if (SpecDiaVal) SpecDiaVal.textContent = `${Math.round(SolidSpawnRadius * 100)}mm`
+    if (SpecLenVal) SpecLenVal.textContent = `${Math.round(SolidSpawnLength * 10)}cm`
+}
+
+SolidModeButtons.forEach(Btn => {
+    Btn.addEventListener("click", () => {
+        SolidSpawnMode = Btn.dataset.solidMode
+        SyncSolidBuilderUi()
+        RenderShelf()
+    })
+})
+
+ShapePickButtons.forEach(Btn => {
+    Btn.addEventListener("click", () => {
+        SolidSpawnShape = Btn.dataset.shape
+        SyncSolidBuilderUi()
+    })
+})
+
+if (SpecDiaRange) {
+    SpecDiaRange.addEventListener("input", () => {
+        SolidSpawnRadius = Number(SpecDiaRange.value)
+        SyncSolidBuilderUi()
+    })
+}
+
+if (SpecLenRange) {
+    SpecLenRange.addEventListener("input", () => {
+        SolidSpawnLength = Number(SpecLenRange.value)
+        SyncSolidBuilderUi()
+    })
+}
 
 function FormatFormula(Parts) {
     if (!Parts || !Parts.length) return ""
@@ -213,6 +263,7 @@ function HidePopover() {
 }
 
 function RenderShelf() {
+    SyncSolidBuilderUi()
     ShelfRail.innerHTML = ""
     ShelfRail.classList.remove("ApparatusGrid")
     const Query = SearchQuery.trim().toLowerCase()
@@ -284,9 +335,9 @@ function RenderShelf() {
                     ToggleDrawer(false)
                     return
                 }
-                if (Spec.IsToolAction === "Cork") {
+                if (Spec.IsToolAction === "Cork" || Spec.IsToolAction === "Balloon") {
                     globalThis.InteractionMode = "Tool"
-                    globalThis.ActiveTool = "Cork"
+                    globalThis.ActiveTool = Spec.IsToolAction
                     globalThis.UpdateActiveIndicator()
                     ToggleDrawer(false)
                     return
@@ -305,9 +356,9 @@ function RenderShelf() {
         globalThis.Chemicals.forEach((Chem, Index) => {
             const IsFav = FavoritesSet.has(Chem.Key)
             if (CurrentChemCategory === "Favorites" && !IsFav) return
-            if (CurrentChemCategory === "Mixture" && !Chem.IsMixture) return
-            if (CurrentChemCategory === "Solid" && (Chem.State !== "Particle" || Chem.IsMixture)) return
-            if (CurrentChemCategory === "Liquid" && (Chem.State !== "Liquid" || Chem.IsMixture)) return
+            if (CurrentChemCategory === "Organic" && !Chem.Organic) return
+            if (CurrentChemCategory === "Solid" && Chem.State !== "Particle") return
+            if (CurrentChemCategory === "Liquid" && Chem.State !== "Liquid") return
             if (CurrentChemCategory === "Gas" && Chem.State !== "Gas") return
 
             const FormulaFlat = Chem.Formula.map(Part => Part.replace("-", "")).join("")
@@ -341,6 +392,17 @@ function RenderShelf() {
             Card.append(Info, Img, FormulaEl)
             Card.addEventListener("click", () => {
                 HidePopover()
+                if (Chem.State === "Particle" && SolidSpawnMode === "Object") {
+                    const Spot = globalThis.FindOpenSpot()
+                    const AddedObj = globalThis.AppPhysics.AddSolidObject(Chem, SolidSpawnShape, SolidSpawnRadius, SolidSpawnLength, Spot)
+                    AddedObj.Highlight = 0.95
+                    globalThis.InteractionMode = "Hand"
+                    globalThis.ActiveTool = "Hand"
+                    globalThis.TubeStartVessel = null
+                    globalThis.UpdateActiveIndicator()
+                    ToggleDrawer(false)
+                    return
+                }
                 globalThis.ActiveChemical = Chem
                 globalThis.InteractionMode = "Pour"
                 globalThis.ActiveTool = "Hand"
@@ -387,6 +449,7 @@ function ToggleDrawer(ForceState) {
         CircleButtons.forEach(Btn => Btn.classList.remove("Active"))
         HidePopover()
     }
+    SyncSolidBuilderUi()
 }
 
 DrawerCollapse.addEventListener("click", () => ToggleDrawer(false))
@@ -533,21 +596,22 @@ function GenerateLabReport() {
 
     const SecInventory = document.createElement("div")
     SecInventory.className = "DocSection"
-    SecInventory.innerHTML = `<h3 class="DocSectionHeading">II. Bench Glassware &amp; Vessel Contents</h3>`
+    SecInventory.innerHTML = `<h3 class="DocSectionHeading">II. Bench Glassware &amp; Specimens</h3>`
     const Vessels = globalThis.AppPhysics.Vessels.filter(V => !V.IsDestroyed)
-    if (!Vessels.length) {
-        SecInventory.innerHTML += `<p style="font-style: italic; color: #64748b;">No vessels present on benchtop.</p>`
+    const Solids = globalThis.AppPhysics.SolidObjects.filter(S => !S.IsDestroyed)
+    if (!Vessels.length && !Solids.length) {
+        SecInventory.innerHTML += `<p style="font-style: italic; color: #64748b;">No vessels or specimens present on benchtop.</p>`
     } else {
         const Table = document.createElement("table")
         Table.className = "DocTable"
         Table.innerHTML = `
           <thead>
             <tr>
-              <th>Apparatus / Vessel</th>
+              <th>Apparatus / Specimen</th>
               <th>Temp (&deg;C)</th>
               <th>Pressure</th>
               <th>Status</th>
-              <th>Composition &amp; Reagents</th>
+              <th>Composition &amp; Mass</th>
             </tr>
           </thead>
           <tbody>
@@ -556,16 +620,26 @@ function GenerateLabReport() {
                 const CompStr = Summary.length
                     ? Summary.map(S => `${S.Formula.map(P => P.replace("-", "")).join("")} (${S.Amount.toFixed(1)}mL)`).join(", ")
                     : "Empty"
+                const StatusStr = V.HasBalloon ? `Balloon (${Math.round(V.BalloonVolume)}mL)` : V.Sealed ? "Sealed (Stoppered)" : "Open Vessel"
                 return `
                   <tr>
                     <td><strong>${V.Name}</strong>${V.Label ? ` &ldquo;${V.Label}&rdquo;` : ""}</td>
                     <td>${Math.round(V.Temperature)}&deg;C</td>
                     <td>${V.Pressure.toFixed(2)} atm</td>
-                    <td>${V.Sealed ? "Sealed (Stoppered)" : "Open Vessel"}</td>
+                    <td>${StatusStr}</td>
                     <td>${CompStr}</td>
                   </tr>
                 `
             }).join("")}
+            ${Solids.map(S => `
+              <tr>
+                <td><strong>${S.Name}</strong>${S.Label ? ` &ldquo;${S.Label}&rdquo;` : ""}</td>
+                <td>${Math.round(S.Temperature)}&deg;C</td>
+                <td>1.00 atm</td>
+                <td>${S.SubmergedVesselId !== -1 ? "Submerged" : "On Bench"}</td>
+                <td>${S.Formula.map(P => P.replace("-", "")).join("")} (${(S.VolumeMl * S.Density).toFixed(1)}g)</td>
+              </tr>
+            `).join("")}
           </tbody>
         `
         SecInventory.append(Table)
@@ -583,7 +657,7 @@ function GenerateLabReport() {
 }
 
 function ClassifyEquation(Eq) {
-    if (Eq.includes("Explosion") || Eq.includes("Burning")) return "Combustion / Redox"
+    if (Eq.includes("Explosion") || Eq.includes("Burning") || Eq.includes("Bright Flash")) return "Combustion / Redox"
     if (Eq.includes("Neutralization") || Eq.includes("H⁺ + OH⁻")) return "Acid-Base Neutralization"
     if (Eq.includes("Precipitate") || Eq.includes("↓")) return "Precipitation"
     if (Eq.includes("Thermite")) return "High-Exotherm Thermite"

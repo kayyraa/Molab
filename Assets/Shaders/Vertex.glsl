@@ -79,6 +79,95 @@ void main() {
 }
 #endif
 
+#ifdef BalloonPass
+layout(location = 0) in vec3 APosition;
+layout(location = 1) in vec3 ANormal;
+uniform mat4 ViewProj;
+uniform mat4 Model;
+uniform mat3 NormalMatrix;
+uniform float NeckRadius;
+uniform float Height;
+uniform float Inflation;
+uniform float DroopTilt;
+uniform float WobbleX;
+uniform float WobbleZ;
+uniform float Time;
+out vec3 VWorldPos;
+out vec3 VNormal;
+out vec3 VLocalPos;
+out float VU;
+void main() {
+    float U = clamp((APosition.y - 0.04) / 0.96, 0.0, 1.0);
+    float BlendBulb = smoothstep(0.02, 0.16, APosition.y);
+    float CollarR = NeckRadius * 1.04;
+    float BulbR = 0.075 + Inflation * 0.255;
+    float RadScale = mix(CollarR, BulbR, BlendBulb);
+    float HScale = 0.20 + Inflation * 0.56;
+
+    float Px = APosition.x * RadScale;
+    float Pz = APosition.z * RadScale;
+    float Py = APosition.y <= 0.04 ? APosition.y : 0.04 + (APosition.y - 0.04) * HScale;
+
+    float DeflatedDroop = clamp(1.0 - Inflation * 2.5, 0.0, 1.0) * 1.15 + DroopTilt;
+    float Bend = DeflatedDroop * U * U;
+    float Cs = cos(Bend);
+    float Sn = sin(Bend);
+    float RelY = max(0.0, Py - 0.04);
+    float Bx = Px * Cs + RelY * Sn;
+    float By = 0.04 - Px * Sn + RelY * Cs;
+    if (APosition.y <= 0.04) {
+        Bx = Px;
+        By = Py;
+    }
+
+    float Breath = sin(Time * 3.2 + U * 3.0) * 0.006 * clamp(Inflation, 0.0, 1.0) * U;
+    Bx += WobbleX * U * U + (APosition.x * Breath);
+    float Bz = Pz + WobbleZ * U * U + (APosition.z * Breath);
+
+    vec3 Local = vec3(Bx, Height + By, Bz);
+    vec3 NLocal = ANormal;
+    if (APosition.y > 0.04) {
+        NLocal = normalize(vec3(ANormal.x * Cs + ANormal.y * Sn, -ANormal.x * Sn + ANormal.y * Cs, ANormal.z));
+    }
+    VU = U;
+    VLocalPos = Local;
+    vec4 World = Model * vec4(Local, 1.0);
+    VWorldPos = World.xyz;
+    VNormal = normalize(NormalMatrix * NLocal);
+    gl_Position = ViewProj * World;
+}
+#endif
+
+#ifdef SolidObjPass
+layout(location = 0) in vec3 APosition;
+layout(location = 1) in vec3 ANormal;
+uniform mat4 ViewProj;
+uniform mat4 Model;
+uniform mat3 NormalMatrix;
+uniform float TaperEnd;
+uniform float TaperTip;
+uniform float TaperSpan;
+out vec3 VWorldPos;
+out vec3 VNormal;
+out vec3 VLocalPos;
+void main() {
+    vec3 P = APosition;
+    if (TaperTip < 0.995 && abs(TaperEnd) > 0.5) {
+        float Span = max(TaperSpan, 0.05);
+        float Along = TaperEnd < 0.0 ? (P.y + 0.5) / Span : (0.5 - P.y) / Span;
+        float Mask = 1.0 - smoothstep(0.0, 1.0, clamp(Along, 0.0, 1.0));
+        float S = mix(1.0, TaperTip, Mask);
+        P.x *= S;
+        P.z *= S;
+    }
+    VLocalPos = P;
+    vec4 World = Model * vec4(P, 1.0);
+    VWorldPos = World.xyz;
+    VNormal = normalize(NormalMatrix * ANormal);
+    gl_Position = ViewProj * World;
+}
+#endif
+
 #ifdef FlamePass
 layout(location = 0) in vec3 APosition;
 layout(location = 1) in vec3 ANormal;
@@ -126,9 +215,22 @@ uniform float Time;
 uniform float Agitation;
 uniform float Foam;
 uniform float Wetness;
+uniform float ScaleX;
+uniform float ScaleY;
+uniform float SwirlOmega;
+uniform float SwirlAngle;
+uniform float Wetting;
+uniform vec4 RippleData[6];
+uniform float UseClip;
+uniform vec2 PlaneAB;
+uniform vec2 PlaneD;
+uniform float ClipThick;
 out vec3 VWorldPos;
 out vec3 VNormal;
 out vec3 VLocalPos;
+out vec2 VUnitXZ;
+out vec2 VSwirlXZ;
+out float VSurfY;
 out float VPart;
 out float VRadial;
 out float VDepthFrac;
@@ -186,47 +288,147 @@ float RadiusAt(float T) {
         if (U < 0.44) return 0.065;
         return 0.065 + (TopRadius - 0.065) * ((U - 0.44) / 0.56);
     }
+    if (ShapeId == 8) {
+        if (U < 0.20) return 0.05;
+        if (U < 0.58) return 0.05 + (BaseRadius - 0.05) * sin((U - 0.20) / 0.38 * 1.5707963);
+        if (U < 0.86) {
+            float Tm = (U - 0.58) / 0.28;
+            return mix(BaseRadius, NeckRadius, Tm * Tm * (3.0 - 2.0 * Tm));
+        }
+        return NeckRadius;
+    }
     return mix(BaseRadius, TopRadius, pow(U, 0.62));
 }
 
 #ifdef LiquidPass
-float LiquidWave(vec2 P, out vec2 Grad) {
-    float H = 0.0;
-    Grad = vec2(0.0);
-    if (Agitation < 0.005) return 0.0;
-    for (int I = 0; I < 5; I++) {
-        float F = float(I);
-        float Ang = F * 1.7 + 0.6;
-        vec2 Dir = vec2(cos(Ang), sin(Ang));
-        float K = 3.2 + F * 2.4 + Agitation * F * 1.2;
-        float W = 0.45 / (1.0 + F * 0.9);
-        float Ph = dot(Dir, P) * K - Time * (1.8 + F * 1.1 + Agitation * 2.0 * (F + 1.0));
-        H += sin(Ph) * W;
-        Grad += Dir * cos(Ph) * W * K;
+float EvaluateSurfaceLocalY(vec2 NormXZ, float BaseR, float MetricR, out float WaveComponent) {
+    float Rad = length(NormXZ);
+    vec2 P = NormXZ * MetricR;
+    float ScaleRatio = max(ScaleX, 0.05) / max(ScaleY, 0.05);
+    float TiltY = (TiltSlosh.x * NormXZ.x + TiltSlosh.y * NormXZ.y) * BaseR * ScaleRatio;
+
+    float R2 = dot(NormXZ, NormXZ);
+    float VortexAmp = min(0.095, SwirlOmega * SwirlOmega * 0.0011) * Height * IsTopLayer;
+    float VortexY = VortexAmp * (R2 - 0.5);
+
+    float WallDist = max(0.0, 1.0 - min(Rad, 1.0));
+    float MenWidth = clamp(0.042 / max(MetricR, 0.04), 0.06, 0.28);
+    float MeniscusY = (0.015 * Wetting * IsTopLayer) * exp(-WallDist / MenWidth) * (1.0 - Foam * 0.35);
+
+    float RippleH = 0.0;
+    for (int I = 0; I < 6; I++) {
+        float Age = RippleData[I].z;
+        float Amp = RippleData[I].w;
+        if (Age < 0.0 || Age > 2.4 || Amp <= 0.0001) continue;
+        vec2 Orig = RippleData[I].xy * MetricR;
+        float D = length(P - Orig);
+        float Speed = 1.45;
+        float Front = Speed * Age;
+        float Width = 0.058 + Age * 0.135;
+        float Delta = D - Front;
+        float Env = exp(-(Delta * Delta) / (Width * Width)) * exp(-Age * 2.15) * smoothstep(0.0, 0.025, Age);
+        float Primary = cos(34.0 * Delta) * Env;
+
+        float OrigLen = length(Orig);
+        float SymRefl = 2.0 * MetricR - length(P);
+        float ImgRefl = SymRefl;
+        if (OrigLen > 0.01) {
+            vec2 ImgCenter = (Orig / OrigLen) * (2.0 * MetricR - OrigLen);
+            ImgRefl = mix(SymRefl, length(P - ImgCenter), smoothstep(0.01, 0.14 * MetricR, OrigLen));
+        }
+        float ReflDelta = ImgRefl - Front;
+        float ReflEnv = exp(-(ReflDelta * ReflDelta) / (Width * Width * 1.45)) * exp(-Age * 2.25) * smoothstep(MetricR * 0.35, MetricR * 0.95, Front);
+        float Refl = 0.28 * cos(34.0 * ReflDelta) * ReflEnv;
+        RippleH += Amp * (Primary + Refl);
     }
-    float Rr = length(P);
-    float RingPh = Rr * 13.0 - Time * (3.4 + Agitation * 4.5);
-    H += sin(RingPh) * 0.16 * Agitation;
-    if (Rr > 0.001) Grad += (P / Rr) * cos(RingPh) * 0.16 * Agitation * 13.0;
-    return H;
+
+    float AgitH = 0.0;
+    if (Agitation > 0.005) {
+        float Cs = cos(SwirlAngle * 0.35);
+        float Sn = sin(SwirlAngle * 0.35);
+        vec2 RotP = vec2(P.x * Cs - P.y * Sn, P.x * Sn + P.y * Cs);
+        for (int J = 0; J < 4; J++) {
+            float Fj = float(J);
+            float Ang = Fj * 1.48 + 0.42;
+            vec2 Dir = vec2(cos(Ang), sin(Ang));
+            float K = 14.0 + Fj * 8.2;
+            float Omega = sqrt(9.8 * K + 0.06 * K * K * K) * 0.24;
+            float Ph = dot(Dir, RotP) * K - Time * (Omega + Agitation * 2.2);
+            float W = 0.42 / (1.0 + Fj * 0.8);
+            AgitH += (sin(Ph) + 0.22 * cos(2.0 * Ph)) * W;
+        }
+        float RadialPh = length(P) * 20.0 - Time * (3.8 + Agitation * 4.4);
+        AgitH += sin(RadialPh) * 0.16;
+        float WallDamp = 1.0 - 0.38 * smoothstep(0.76, 1.0, min(Rad, 1.0));
+        AgitH *= Agitation * 0.012 * WallDamp * IsTopLayer;
+    }
+
+    WaveComponent = (RippleH + AgitH) / max(ScaleY, 0.1);
+    float MenTiltScale = 1.0 / max(ScaleY, 0.1);
+    return TiltY + VortexY * MenTiltScale + MeniscusY * MenTiltScale + WaveComponent;
+}
+#endif
+
+#if defined(LiquidPass) || defined(PowderPass)
+void ClipMain() {
+    float Radial = length(APosition.xz);
+    float Inset = 0.016;
+    #ifdef PowderPass
+    Inset = 0.020;
+    #endif
+    float Len = max(length(PlaneAB), 0.00001);
+    vec2 Nn = PlaneAB / Len;
+    vec3 Local;
+    vec3 Norm = ANormal;
+    if (APart > 1.5) {
+        float Rm = max(max(BaseRadius, TopRadius), NeckRadius) * 1.1;
+        vec2 M = vec2(0.0, Height * 0.5);
+        vec2 C0 = M + Nn * (PlaneD.y / Len - dot(Nn, M));
+        vec2 Tt = vec2(Nn.y, -Nn.x);
+        float Lu = 0.5 * length(vec2(2.0 * Rm, Height)) * 1.43;
+        Local = vec3(C0 + Tt * (APosition.x * Lu), APosition.z * Rm * 1.43);
+        Norm = vec3(Nn, 0.0);
+    } else {
+        float T = clamp(mix(LayerBottom, LayerTop, APosition.y), 0.0, 0.995);
+        float R = max(0.012, RadiusAt(T) - Inset);
+        Local = vec3(APosition.x * R, max(0.024, T) * Height, APosition.z * R);
+        if (APart > 0.5) {
+            float Eps = 0.02;
+            float Dr = RadiusAt(clamp(T + Eps, 0.0, 1.0)) - RadiusAt(clamp(T - Eps, 0.0, 1.0));
+            Norm = normalize(vec3(ANormal.x, -Dr / max(2.0 * Eps * Height, 0.001), ANormal.z));
+        }
+    }
+    vec4 World = Model * vec4(Local, 1.0);
+    VWorldPos = World.xyz;
+    VLocalPos = Local;
+    VUnitXZ = APosition.xz;
+    float CsSwirl = cos(-SwirlAngle);
+    float SnSwirl = sin(-SwirlAngle);
+    vec2 ScaledXZ = Local.xz * max(ScaleX, 0.05);
+    VSwirlXZ = vec2(ScaledXZ.x * CsSwirl - ScaledXZ.y * SnSwirl, ScaledXZ.x * SnSwirl + ScaledXZ.y * CsSwirl);
+    float Bs = abs(PlaneAB.y) < 0.05 ? (PlaneAB.y < 0.0 ? -0.05 : 0.05) : PlaneAB.y;
+    VSurfY = clamp((PlaneD.y - PlaneAB.x * Local.x) / Bs, 0.0, Height);
+    VNormal = normalize(NormalMatrix * Norm);
+    VPart = APart;
+    VRadial = Radial;
+    VDepthFrac = APosition.y;
+    VWave = 0.0;
+    VLayerThick = max(0.01, ClipThick * Height * ScaleY);
+    VLayerRadius = max(0.02, RadiusAt(0.5));
+    gl_Position = ViewProj * World;
 }
 #endif
 
 void main() {
-    float Radial = length(APosition.xz);
-    float T = mix(LayerBottom, LayerTop, APosition.y);
-    #ifdef PowderPass
-    float Mound = (APosition.y > 0.45 && IsTopLayer > 0.5)
-        ? pow(max(0.0, 1.0 - pow(Radial, 1.75)), 1.30) * 0.076 * (1.0 - Wetness * 0.45) * APosition.y + sin(APosition.x * 9.5 + APosition.z * 7.5) * 0.004
-        : 0.0;
-    T = clamp(T + Mound, 0.015, 0.92);
-    #elif defined(GasPass)
-    T = clamp(T, 0.02, 0.96);
-    #else
-    float TiltOffset = (TiltSlosh.x * APosition.x + TiltSlosh.y * APosition.z) * APosition.y * 0.14;
-    T = clamp(T + TiltOffset, 0.016, 0.92);
+    #if defined(LiquidPass) || defined(PowderPass)
+    if (UseClip > 0.5) {
+        ClipMain();
+        return;
+    }
     #endif
 
+    float Radial = length(APosition.xz);
+    float BaseT = mix(LayerBottom, LayerTop, APosition.y);
     float Inset = 0.016;
     #ifdef GasPass
     Inset = 0.020;
@@ -234,25 +436,39 @@ void main() {
     #ifdef PowderPass
     Inset = 0.020;
     #endif
-    float R = max(0.012, RadiusAt(T) - Inset);
-    float Y = max(0.026, T) * Height;
 
-    #ifdef LiquidPass
-    float Surf = smoothstep(0.78, 1.0, APosition.y);
-    float MeniscusClimb = smoothstep(0.62, 1.0, Radial) * 0.012 * (1.0 - Foam * 0.45);
-    vec2 WaveGrad;
-    float WaveH = LiquidWave(APosition.xz, WaveGrad);
-    float EdgeFall = 1.0 - 0.58 * Radial * Radial;
-    float Amp = Agitation * 0.024 * EdgeFall;
-    float Bob = sin(Time * (2.6 + Agitation * 5.0) + APosition.x * 2.0) * 0.005 * Agitation;
-    Y += (WaveH * Amp + Bob + MeniscusClimb) * Surf;
-    VWave = WaveH * Amp * Surf;
-    #else
+    float BaseSurfR = max(0.016, RadiusAt(LayerTop) - Inset);
+    float MetricSurfR = max(0.02, BaseSurfR * ScaleX);
+
+    #ifdef PowderPass
+    float Mound = (APosition.y > 0.45 && IsTopLayer > 0.5)
+        ? pow(max(0.0, 1.0 - pow(Radial, 1.75)), 1.30) * 0.076 * (1.0 - Wetness * 0.45) * APosition.y + sin(APosition.x * 9.5 + APosition.z * 7.5) * 0.004
+        : 0.0;
+    float T = clamp(BaseT + Mound, 0.015, 0.92);
+    float SurfY = LayerTop * Height;
     VWave = 0.0;
+    #elif defined(GasPass)
+    float T = clamp(BaseT, 0.02, 0.96);
+    float SurfY = LayerTop * Height;
+    VWave = 0.0;
+    #else
+    float WaveSelf = 0.0;
+    float TotalSurfDeltaY = EvaluateSurfaceLocalY(APosition.xz, BaseSurfR, MetricSurfR, WaveSelf);
+    float TiltOnlyY = (TiltSlosh.x * APosition.x + TiltSlosh.y * APosition.z) * BaseSurfR * (max(ScaleX, 0.05) / max(ScaleY, 0.05));
+    float DynamicSurfDeltaY = TotalSurfDeltaY - TiltOnlyY;
+    float TiltWeight = APosition.y;
+    float WaveWeight = smoothstep(0.84, 1.0, APosition.y);
+    float T = clamp(BaseT + (TiltOnlyY * TiltWeight + DynamicSurfDeltaY * WaveWeight) / max(Height, 0.01), 0.015, 0.945);
+    float SurfT = clamp(LayerTop + TotalSurfDeltaY / max(Height, 0.01), 0.015, 0.945);
+    float SurfY = max(0.024, SurfT) * Height;
+    VWave = WaveSelf * WaveWeight;
     #endif
 
+    float R = max(0.012, RadiusAt(T) - Inset);
+    float Y = max(0.024, T) * Height;
     vec3 Local = vec3(APosition.x * R, Y, APosition.z * R);
     vec3 Norm = ANormal;
+
     if (APart > 1.5) {
         #ifdef PowderPass
         float SlopeR = Radial > 0.001 ? Radial : 1.0;
@@ -261,14 +477,16 @@ void main() {
         #elif defined(GasPass)
         Norm = normalize(vec3(APosition.x * 0.35, 1.0, APosition.z * 0.35));
         #else
-        float Inv = Amp / max(R, 0.05);
-        float MenTilt = smoothstep(0.62, 1.0, Radial) * 0.22;
-        vec2 RadialDir = Radial > 0.001 ? APosition.xz / Radial : vec2(0.0);
-        Norm = normalize(vec3(
-            -TiltSlosh.x * 0.25 - WaveGrad.x * Inv - RadialDir.x * MenTilt,
-            1.0,
-            -TiltSlosh.y * 0.25 - WaveGrad.y * Inv - RadialDir.y * MenTilt
-        ));
+        float Eps = 0.018;
+        float Sx = APosition.x > 0.85 ? -Eps : Eps;
+        float Sz = APosition.z > 0.85 ? -Eps : Eps;
+        float DummyW;
+        float H0 = EvaluateSurfaceLocalY(APosition.xz, BaseSurfR, MetricSurfR, DummyW);
+        float Hx = EvaluateSurfaceLocalY(APosition.xz + vec2(Sx, 0.0), BaseSurfR, MetricSurfR, DummyW);
+        float Hz = EvaluateSurfaceLocalY(APosition.xz + vec2(0.0, Sz), BaseSurfR, MetricSurfR, DummyW);
+        float DhDx = (Hx - H0) / (Sx * max(BaseSurfR, 0.01));
+        float DhDz = (Hz - H0) / (Sz * max(BaseSurfR, 0.01));
+        Norm = normalize(vec3(-DhDx, 1.0, -DhDz));
         #endif
     } else if (APart > 0.5) {
         float Eps = 0.02;
@@ -276,14 +494,21 @@ void main() {
         float Slope = Dr / max(2.0 * Eps * Height, 0.001);
         Norm = normalize(vec3(ANormal.x, -Slope, ANormal.z));
     }
+
     vec4 World = Model * vec4(Local, 1.0);
     VWorldPos = World.xyz;
     VLocalPos = Local;
+    VUnitXZ = APosition.xz;
+    float CsSwirl = cos(-SwirlAngle);
+    float SnSwirl = sin(-SwirlAngle);
+    vec2 ScaledXZ = Local.xz * max(ScaleX, 0.05);
+    VSwirlXZ = vec2(ScaledXZ.x * CsSwirl - ScaledXZ.y * SnSwirl, ScaledXZ.x * SnSwirl + ScaledXZ.y * CsSwirl);
+    VSurfY = SurfY;
     VNormal = normalize(NormalMatrix * Norm);
     VPart = APart;
     VRadial = Radial;
     VDepthFrac = APosition.y;
-    VLayerThick = max(0.01, (LayerTop - LayerBottom) * Height);
+    VLayerThick = max(0.01, (LayerTop - LayerBottom) * Height * ScaleY);
     VLayerRadius = R;
     gl_Position = ViewProj * World;
 }
@@ -302,9 +527,9 @@ out vec3 VColor;
 out vec4 VMat;
 out vec3 VLocal;
 void main() {
-    float Voxel = AInstMat.y;
+    float Mode = AInstMat.y;
     vec3 P = APosition;
-    if (Voxel > 0.5) {
+    if (Mode > 0.5 && Mode < 1.5) {
         P = clamp(APosition * 1.15, -1.0, 1.0);
     }
     float Phase = AInstMat.w * 6.28318;
@@ -312,11 +537,15 @@ void main() {
     float S = sin(Phase);
     vec3 RP = vec3(P.x * C - P.z * S, P.y, P.x * S + P.z * C);
     vec3 RN = vec3(ANormal.x * C - ANormal.z * S, ANormal.y, ANormal.x * S + ANormal.z * C);
+    if (Mode > 1.5 && Mode < 2.5) {
+        RP.y *= 0.88;
+        RN = normalize(vec3(RN.x, RN.y / 0.88, RN.z));
+    }
     vec3 World = AInstPosRad.xyz + RP * AInstPosRad.w;
     VWorldPos = World;
     VNormal = normalize(RN);
     VColor = AInstColorAlpha.rgb;
-    VMat = vec4(AInstMat.x, Voxel, AInstMat.z, AInstColorAlpha.a);
+    VMat = vec4(AInstMat.x, Mode, AInstMat.z, AInstColorAlpha.a);
     VLocal = RP;
     gl_Position = ViewProj * vec4(World, 1.0);
 }

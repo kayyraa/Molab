@@ -196,12 +196,16 @@ function BuildGlassShellMesh(Vessel, Segments = 72) {
     return Data
 }
 
-function BuildUnitCylinderMesh(Radial = 56, Rings = 24) {
+function BuildUnitCylinderMesh(Radial = 72, Rings = 36) {
     const Out = []
     const Profile = [{ R: 0, Y: 0, Seg: 0 }]
     for (let K = 0; K < Rings; K++) Profile.push({ R: 1, Y: K / Rings, Seg: 1 })
     Profile.push({ R: 1, Y: 1, Seg: 2 })
-    for (let K = Rings - 1; K >= 0; K--) Profile.push({ R: K / Rings, Y: 1, Seg: 2 })
+    for (let K = Rings - 1; K >= 0; K--) {
+        const U = K / Rings
+        const Rk = U * 0.65 + Math.sin(U * Math.PI * 0.5) * 0.35
+        Profile.push({ R: Rk, Y: 1, Seg: 2 })
+    }
     Lathe(Out, Profile, Radial)
     return new Float32Array(Out)
 }
@@ -214,6 +218,59 @@ function BuildCorkMesh(Segments = 28) {
         { R: 1.08, Y: 0.12 },
         { R: 0, Y: 0.12 }
     ], Segments)
+    return new Float32Array(Out)
+}
+
+function BuildBalloonMesh(Segments = 40, Rings = 28) {
+    const Out = []
+    const Profile = [
+        { R: 1.12, Y: -0.11 },
+        { R: 1.18, Y: -0.09 },
+        { R: 1.02, Y: -0.075 },
+        { R: 1.00, Y: 0.035 },
+        { R: 0.54, Y: 0.048 }
+    ]
+    for (let K = 0; K <= Rings; K++) {
+        const U = K / Rings
+        const Y = 0.055 + U * 0.945
+        const R = (0.34 * (1 - U) + 1.02 * Math.sin(Math.pow(U, 0.72) * Math.PI)) * (1 - Math.pow(U, 12))
+        Profile.push({ R: Math.max(0, R), Y })
+    }
+    Lathe(Out, Profile, Segments)
+    return new Float32Array(Out)
+}
+
+function BuildSolidSpecimenMesh(Shape = "Rod") {
+    const Out = []
+    if (Shape === "Rod" || Shape === "Wire") {
+        const Rings = 18
+        const Segs = Shape === "Wire" ? 20 : 32
+        const Profile = [{ R: 0, Y: -0.5 }, { R: 0.86, Y: -0.5 }, { R: 1.0, Y: -0.475 }]
+        for (let K = 1; K < Rings; K++) Profile.push({ R: 1.0, Y: K / Rings - 0.5 })
+        Profile.push({ R: 1.0, Y: 0.475 }, { R: 0.86, Y: 0.5 }, { R: 0, Y: 0.5 })
+        Lathe(Out, Profile, Segs)
+        return new Float32Array(Out)
+    }
+    if (Shape === "Strip" || Shape === "Cube") {
+        const Hx = Shape === "Strip" ? 1.25 : 1.0
+        const Hz = Shape === "Strip" ? 0.24 : 1.0
+        const Slices = 12
+        for (let K = 0; K < Slices; K++) {
+            const Y0 = K / Slices - 0.5
+            const Y1 = (K + 1) / Slices - 0.5
+            const Cy = (Y0 + Y1) * 0.5
+            const Hy = (Y1 - Y0) * 0.5
+            AddBox(Out, 0, Cy, 0, Hx, Hy, Hz, null)
+        }
+        return new Float32Array(Out)
+    }
+    const Profile = []
+    const Rings = 22
+    for (let K = 0; K <= Rings; K++) {
+        const T = (K / Rings) * Math.PI
+        Profile.push({ R: Math.sin(T), Y: -0.5 * Math.cos(T) })
+    }
+    Lathe(Out, Profile, 32)
     return new Float32Array(Out)
 }
 
@@ -276,6 +333,15 @@ function BuildEquipmentMesh(Kind) {
         AddBox(Out, -0.15, 0.062, 0, 0.58, 0.012, 0.36, 0)
         AddCylinder(Out, 0.075, 0.06, 0.074, 0.16, 2, -0.62, 0, 20)
         AddCylinder(Out, 0.032, 0.032, 0.16, 2.2, 2, -0.62, 0, 16)
+    } else if (Kind === "StopcockBody") {
+        AddTube(Out, -0.15, 0, 0, 0.15, 0, 0, 0.078, 0.078, 5, 20)
+        AddTube(Out, 0.15, 0, 0, 0.185, 0, 0, 0.095, 0.095, 5, 20)
+        AddTube(Out, -0.19, 0, 0, -0.15, 0, 0, 0.05, 0.05, 5, 16)
+    } else if (Kind === "StopcockHandle") {
+        AddTube(Out, 0.185, 0, 0, 0.235, 0, 0, 0.06, 0.06, 8, 16)
+        AddBox(Out, 0.22, 0, 0, 0.022, 0.035, 0.17, 8)
+        AddBox(Out, 0.22, 0, 0.17, 0.03, 0.045, 0.03, 8)
+        AddBox(Out, 0.22, 0, -0.17, 0.03, 0.045, 0.03, 8)
     } else if (Kind === "StandRing") {
         AddTorus(Out, 0.42, 0.022, 0, 2, 48, 10)
         AddCylinder(Out, 0.07, 0.07, -0.06, 0.06, 0, -0.62, 0, 20)
@@ -338,7 +404,7 @@ function BuildBentTubeMesh(Ax, Ay, Az, Bx, By, Bz, ArchY, Radius = 0.034, Sides 
     return new Float32Array(Out)
 }
 
-function BuildIcosphere(Subdivisions = 1) {
+function BuildIcosphere(Subdivisions = 2) {
     const T = (1 + Math.sqrt(5)) / 2
     let Verts = [
         [-1, T, 0], [1, T, 0], [-1, -T, 0], [1, -T, 0],
@@ -382,6 +448,8 @@ function BuildIcosphere(Subdivisions = 1) {
 globalThis.BuildGlassShellMesh = BuildGlassShellMesh
 globalThis.BuildUnitCylinderMesh = BuildUnitCylinderMesh
 globalThis.BuildCorkMesh = BuildCorkMesh
+globalThis.BuildBalloonMesh = BuildBalloonMesh
+globalThis.BuildSolidSpecimenMesh = BuildSolidSpecimenMesh
 globalThis.BuildEquipmentMesh = BuildEquipmentMesh
 globalThis.BuildBentTubeMesh = BuildBentTubeMesh
 globalThis.BuildIcosphere = BuildIcosphere

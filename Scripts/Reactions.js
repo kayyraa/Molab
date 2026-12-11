@@ -29,19 +29,6 @@ globalThis.Recipes = [
         Blue: true
     },
     {
-        Name: "Propane Combustion",
-        Equation: "C₃H₈ + 5O₂ = 3CO₂ + 4H₂O  (Combustion)",
-        Note: "Burns in open air when lit",
-        Reactants: [{ Key: "Propane", Amt: 1 }, { Key: "O2", Amt: 5, Air: true }],
-        Products: [{ Key: "Co2", Ratio: 3 }, { Key: "Steam", Ratio: 4 }],
-        Rate: 10,
-        Heat: 6,
-        HeatCap: 650,
-        Ignite: true,
-        Flame: 3,
-        Blue: true
-    },
-    {
         Name: "Ethylene Combustion",
         Equation: "C₂H₄ + 3O₂ = 2CO₂ + 2H₂O  (Combustion)",
         Note: "Burns with a bright flame when lit",
@@ -65,6 +52,78 @@ globalThis.Recipes = [
         Ignite: true,
         Flame: 4,
         Smoke: [0.12, 0.12, 0.13]
+    },
+    {
+        Name: "Carbide Lamp",
+        Equation: "CaC₂ + 2H₂O = Ca(OH)₂ + C₂H₂↑",
+        Note: "Calcium carbide reacts with water releasing acetylene gas",
+        Reactants: [{ Key: "CalciumCarbide", Amt: 1 }, { Key: "Water", Amt: 0.6 }],
+        Products: [{ Key: "Acetylene", Ratio: 2.8 }, { Ion: "Ca2+", Ratio: 0.5 }, { Ion: "OH-", Ratio: 1.0 }],
+        Wet: true,
+        Rate: 4.5,
+        Heat: 5,
+        Fizz: 3
+    },
+    {
+        Name: "Ammonium Dichromate Volcano",
+        Equation: "(NH₄)₂Cr₂O₇ = Cr₂O₃ + N₂↑ + 4H₂O↑  (Volcano)",
+        Note: "Needs 175°C or spark; erupts into green Cr₂O₃",
+        Reactants: [{ Key: "AmmoniumDichromate", Amt: 1 }],
+        Products: [{ Key: "Cr2o3Solid", Ratio: 2.6 }, { Key: "Nitrogen", Ratio: 1.4 }, { Key: "Steam", Ratio: 1.8 }],
+        MinTemp: 175,
+        Rate: 4.5,
+        Heat: 45,
+        HeatCap: 920,
+        Flame: 4,
+        Smoke: [0.85, 0.88, 0.86]
+    },
+    {
+        Name: "Dichromate Breathalyzer",
+        Equation: "Cr₂O₇²⁻ + 3C₂H₅OH + 8H⁺ = 2Cr³⁺ + 3CH₃CHO + 7H₂O  (Oxidation)",
+        Note: "Orange dichromate turns emerald green in acid + ethanol",
+        Reactants: [{ Key: "Ethanol", Amt: 1 }, { Ion: "Cr2O7_2-", Amt: 0.4 }, { Ion: "H+", Amt: 0.6 }],
+        Products: [{ Ion: "Cr3+", Ratio: 0.8 }, { Key: "AceticAcid", Ratio: 0.8 }, { Key: "Water", Ratio: 0.4 }],
+        Rate: 1.8,
+        Heat: 4
+    },
+    {
+        Name: "Iron Thiocyanate Complex",
+        Equation: "Fe³⁺ + SCN⁻ = [Fe(SCN)]²⁺  (Blood Red)",
+        Note: "Intense blood-red complex forms immediately",
+        Reactants: [{ Ion: "Fe3+", Amt: 0.5 }, { Ion: "SCN-", Amt: 0.5 }],
+        Products: [{ Ion: "FeSCN2+", Ratio: 1.0 }],
+        Wet: true,
+        Rate: 12
+    },
+    {
+        Name: "Copper Ammonia Complex",
+        Equation: "Cu²⁺ + 4NH₃ = [Cu(NH₃)₄]²⁺  (Deep Royal Blue)",
+        Note: "Aqueous ammonia turns copper solution deep royal blue",
+        Reactants: [{ Ion: "Cu2+", Amt: 0.5 }, { Key: "AmmoniaSolution", Amt: 0.8 }],
+        Products: [{ Ion: "CuNH3", Ratio: 1.2 }, { Key: "Water", Ratio: 0.5 }],
+        Rate: 8
+    },
+    {
+        Name: "Nitric Oxide Oxidation",
+        Equation: "2NO + O₂ = 2NO₂↑  (Brown Gas)",
+        Note: "Colorless NO reacts instantly with oxygen to form brown NO₂",
+        Reactants: [{ Key: "NitricOxide", Amt: 1 }, { Key: "O2", Amt: 0.5, Air: true }],
+        Products: [{ Key: "No2", Ratio: 1 }],
+        Rate: 20,
+        Heat: 1
+    },
+    {
+        Name: "Red Phosphorus Combustion",
+        Equation: "4P + 5O₂ = P₄O₁₀  (White Smoke)",
+        Note: "Burns above 260°C or when lit, emitting thick white smoke",
+        Reactants: [{ Key: "RedPhosphorus", Amt: 1 }, { Key: "O2", Amt: 1.25, Air: true }],
+        Products: [],
+        MinTemp: 260,
+        Rate: 4.5,
+        Heat: 60,
+        HeatCap: 900,
+        Flame: 4,
+        Smoke: [0.96, 0.97, 0.99]
     },
     {
         Name: "Esterification",
@@ -221,7 +280,7 @@ globalThis.Recipes = [
 ]
 
 ChemistryClass.prototype.RecipeAirAvailable = function (Vessel) {
-    return !Vessel.Sealed && this.Physics.AirComposition !== "Nitrogen"
+    return !Vessel.Sealed && !Vessel.HasBalloon && this.Physics.AirComposition !== "Nitrogen"
 }
 
 ChemistryClass.prototype.FindAqueous = function (Vessel) {
