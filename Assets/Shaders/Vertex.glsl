@@ -98,17 +98,20 @@ out vec3 VLocalPos;
 out float VU;
 void main() {
     float U = clamp((APosition.y - 0.04) / 0.96, 0.0, 1.0);
-    float BlendBulb = smoothstep(0.02, 0.16, APosition.y);
+    float BlendBulb = smoothstep(0.02, 0.18, APosition.y);
     float CollarR = NeckRadius * 1.04;
-    float BulbR = 0.075 + Inflation * 0.255;
+    float BulbR = 0.075 + Inflation * 0.285;
     float RadScale = mix(CollarR, BulbR, BlendBulb);
-    float HScale = 0.20 + Inflation * 0.56;
+    float HScale = 0.18 + Inflation * 0.62;
 
     float Px = APosition.x * RadScale;
     float Pz = APosition.z * RadScale;
     float Py = APosition.y <= 0.04 ? APosition.y : 0.04 + (APosition.y - 0.04) * HScale;
 
-    float DeflatedDroop = clamp(1.0 - Inflation * 2.5, 0.0, 1.0) * 1.15 + DroopTilt;
+    float DeflatedDroop = DroopTilt >= 0.0
+        ? clamp(1.0 - Inflation * 2.2, 0.0, 1.0) * 1.18 + DroopTilt
+        : DroopTilt * clamp(Inflation * 1.5, 0.2, 1.0);
+
     float Bend = DeflatedDroop * U * U;
     float Cs = cos(Bend);
     float Sn = sin(Bend);
@@ -120,7 +123,7 @@ void main() {
         By = Py;
     }
 
-    float Breath = sin(Time * 3.2 + U * 3.0) * 0.006 * clamp(Inflation, 0.0, 1.0) * U;
+    float Breath = sin(Time * 3.4 + U * 3.2) * 0.007 * clamp(Inflation, 0.0, 1.0) * U;
     Bx += WobbleX * U * U + (APosition.x * Breath);
     float Bz = Pz + WobbleZ * U * U + (APosition.z * Breath);
 
@@ -289,10 +292,10 @@ float RadiusAt(float T) {
         return 0.065 + (TopRadius - 0.065) * ((U - 0.44) / 0.56);
     }
     if (ShapeId == 8) {
-        if (U < 0.20) return 0.05;
-        if (U < 0.58) return 0.05 + (BaseRadius - 0.05) * sin((U - 0.20) / 0.38 * 1.5707963);
-        if (U < 0.86) {
-            float Tm = (U - 0.58) / 0.28;
+        if (U < 0.26) return 0.042;
+        if (U < 0.68) return 0.042 + (BaseRadius - 0.042) * sin((U - 0.26) / 0.42 * 1.5707963);
+        if (U < 0.88) {
+            float Tm = (U - 0.68) / 0.20;
             return mix(BaseRadius, NeckRadius, Tm * Tm * (3.0 - 2.0 * Tm));
         }
         return NeckRadius;
@@ -528,19 +531,31 @@ out vec4 VMat;
 out vec3 VLocal;
 void main() {
     float Mode = AInstMat.y;
-    vec3 P = APosition;
-    if (Mode > 0.5 && Mode < 1.5) {
-        P = clamp(APosition * 1.15, -1.0, 1.0);
-    }
     float Phase = AInstMat.w * 6.28318;
     float C = cos(Phase);
     float S = sin(Phase);
-    vec3 RP = vec3(P.x * C - P.z * S, P.y, P.x * S + P.z * C);
-    vec3 RN = vec3(ANormal.x * C - ANormal.z * S, ANormal.y, ANormal.x * S + ANormal.z * C);
-    if (Mode > 1.5 && Mode < 2.5) {
-        RP.y *= 0.88;
-        RN = normalize(vec3(RN.x, RN.y / 0.88, RN.z));
+
+    vec3 P = APosition;
+    vec3 N = ANormal;
+
+    if (Mode > 0.5 && Mode < 1.5) {
+        vec3 BoxP = sign(P) * pow(abs(P), vec3(0.38));
+        P = mix(P, BoxP, 0.72);
+        N = normalize(sign(ANormal) * pow(abs(ANormal), vec3(2.4)));
+    } else if (Mode > 1.5 && Mode < 2.5) {
+        float Tear = clamp(1.0 - 0.45 * P.y, 0.45, 1.45);
+        P.xz *= Tear;
+        P.y = P.y * 1.30 - 0.16 * (1.0 - P.y * P.y);
+        N = normalize(vec3(ANormal.x / Tear, ANormal.y, ANormal.z / Tear));
+    } else if (Mode < 0.5) {
+        float Disp = 1.0 + 0.26 * sin(P.x * 5.2 + Phase) * cos(P.y * 6.4 - Phase) * sin(P.z * 5.2);
+        P *= Disp;
+        N = normalize(ANormal + vec3(sin(P.y * 4.2), cos(P.z * 4.2), sin(P.x * 4.2)) * 0.28);
     }
+
+    vec3 RP = vec3(P.x * C - P.z * S, P.y, P.x * S + P.z * C);
+    vec3 RN = vec3(N.x * C - N.z * S, N.y, N.x * S + N.z * C);
+
     vec3 World = AInstPosRad.xyz + RP * AInstPosRad.w;
     VWorldPos = World;
     VNormal = normalize(RN);

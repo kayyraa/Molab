@@ -104,6 +104,77 @@ globalThis.Recipes = [
         Rate: 8
     },
     {
+        Name: "Turnbull's Blue Complex",
+        Equation: "3Fe²⁺ + 2[Fe(CN)₆]³⁻ = Fe₃[Fe(CN)₆]₂↓  (Turnbull's Blue)",
+        Note: "Iron(II) forms deep blue precipitate with ferricyanide",
+        Reactants: [{ Ion: "Fe2+", Amt: 0.6 }, { Ion: "FeCN6_3-", Amt: 0.4 }],
+        Products: [{ Precipitate: { Formula: "Fe3[Fe(CN)6]2", Color: [0.04, 0.12, 0.42] }, Ratio: 1.2 }],
+        Wet: true,
+        Rate: 14
+    },
+    {
+        Name: "Prussian Blue Complex",
+        Equation: "4Fe³⁺ + 3[Fe(CN)₆]⁴⁻ = Fe₄[Fe(CN)₆]₃↓  (Prussian Blue)",
+        Note: "Iron(III) forms intense dark blue precipitate with ferrocyanide",
+        Reactants: [{ Ion: "Fe3+", Amt: 0.6 }, { Ion: "FeCN6_4-", Amt: 0.4 }],
+        Products: [{ Precipitate: { Formula: "Fe4[Fe(CN)6]3", Color: [0.03, 0.08, 0.36] }, Ratio: 1.3 }],
+        Wet: true,
+        Rate: 14
+    },
+    {
+        Name: "Iodine Clock Redox",
+        Equation: "IO₃⁻ + 3HSO₃⁻ = I⁻ + 3SO₄²⁻ + 3H⁺  (Landolt Clock)",
+        Note: "Iodate oxidizes sulfite yielding iodide and sulfate",
+        Reactants: [{ Ion: "IO3-", Amt: 0.5 }, { Ion: "SO3_2-", Amt: 1.0 }, { Ion: "H+", Amt: 0.4 }],
+        Products: [{ Ion: "I-", Ratio: 0.6 }, { Ion: "SO4_2-", Ratio: 1.0 }, { Key: "Water", Ratio: 0.3 }],
+        Wet: true,
+        Rate: 5.5,
+        Heat: 2
+    },
+    {
+        Name: "Aqua Regia Gold Dissolution",
+        Equation: "Au + HNO₃ + 4HCl = HAuCl₄ + NO↑ + 2H₂O  (Gold Dissolution)",
+        Note: "Aqua regia dissolves elemental metallic gold",
+        Reactants: [{ Key: "GoldMetal", Amt: 1 }, { Key: "AquaRegia", Amt: 2.2 }],
+        Products: [{ Ion: "Au3+", Ratio: 0.8 }, { Ion: "Cl-", Ratio: 1.2 }, { Key: "NitricOxide", Ratio: 0.8 }, { Key: "Water", Ratio: 0.6 }],
+        Rate: 2.4,
+        Heat: 8,
+        Fizz: 2
+    },
+    {
+        Name: "Tollens Silver Mirror",
+        Equation: "HCHO + 2[Ag(NH₃)₂]⁺ + 3OH⁻ = 2Ag↓ + HCOO⁻ + 4NH₃ + 2H₂O",
+        Note: "Formaldehyde reduces silver to a lustrous metallic mirror",
+        Reactants: [{ Key: "Formalin", Amt: 0.8 }, { Ion: "Ag+", Amt: 1.2 }, { Ion: "OH-", Amt: 1.0 }],
+        Products: [{ Key: "SilverMetal", Ratio: 1.4 }, { Key: "Water", Ratio: 0.5 }, { Key: "Nh3", Ratio: 1.0 }],
+        MinTemp: 35,
+        Rate: 3.2,
+        Heat: 3
+    },
+    {
+        Name: "Luminol Oxidation",
+        Equation: "C₈H₇N₃O₂ + H₂O₂ + [Fe] = C₈H₅NO₄²⁻ + N₂↑ + hν  (Chemiluminescence)",
+        Note: "Luminol oxidizes producing light emission and nitrogen gas",
+        Reactants: [{ Key: "Luminol", Amt: 0.5 }, { Key: "H2o2", Amt: 0.8 }, { Ion: "OH-", Amt: 0.5 }],
+        Products: [{ Key: "Nitrogen", Ratio: 1.2 }, { Key: "Water", Ratio: 0.6 }],
+        Catalysts: [{ Ion: "FeCN6_3-", Min: 0.05 }],
+        Rate: 6.0,
+        Heat: 2,
+        Fizz: 2,
+        Blue: true
+    },
+    {
+        Name: "Barium Hydroxide Freezing Reaction",
+        Equation: "Ba(OH)₂·8H₂O + 2NH₄Cl = BaCl₂ + 2NH₃↑ + 10H₂O  (Endothermic Freeze)",
+        Note: "Highly endothermic solid-solid reaction cooling below zero",
+        Reactants: [{ Key: "BariumHydroxide", Amt: 1 }, { Key: "Nh4clSolid", Amt: 1 }],
+        Products: [{ Key: "Bacl2Solid", Ratio: 0.9 }, { Key: "Nh3", Ratio: 1.8 }, { Key: "Water", Ratio: 1.2 }],
+        Rate: 5.5,
+        Heat: -38,
+        HeatCap: -15,
+        Fizz: 1
+    },
+    {
         Name: "Nitric Oxide Oxidation",
         Equation: "2NO + O₂ = 2NO₂↑  (Brown Gas)",
         Note: "Colorless NO reacts instantly with oxygen to form brown NO₂",
@@ -337,6 +408,12 @@ ChemistryClass.prototype.Consume = function (Vessel, Spec, Amount) {
 
 ChemistryClass.prototype.Produce = function (Vessel, Spec, Amount) {
     if (Amount <= 0.001) return
+    if (Spec.Precipitate) {
+        const Formula = [Spec.Precipitate.Formula || "Product"]
+        const Col = Spec.Precipitate.Color || [0.92, 0.92, 0.92]
+        this.AddSolidProduct(Vessel, Formula, Amount * 1.5, Col[0], Col[1], Col[2], 0.72, 0, -85)
+        return
+    }
     if (Spec.Ion) {
         const Aq = this.FindAqueous(Vessel)
         if (Aq) {

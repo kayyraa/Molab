@@ -115,7 +115,6 @@ function FormatFormula(Parts) {
 const VialArtCache = new Map()
 
 function GetReagentJarArt(Chem, Index) {
-    if (Chem.Image) return Chem.Image
     const CacheKey = Chem.Name + "|3dj"
     if (VialArtCache.has(CacheKey)) return VialArtCache.get(CacheKey)
     const Url = globalThis.Create3DReagentJarUrl(Chem, Index)
@@ -128,7 +127,7 @@ function LoadFavorites() {
         const Raw = localStorage.getItem("MolabFavorites")
         if (Raw) return new Set(JSON.parse(Raw))
     } catch {}
-    return new Set(["Water", "Hcl", "NaohSolid", "CopperMetal", "Magnesium", "PermanganateSolid", "Ethanol", "Agno3Solid"])
+    return new Set(["Water", "Hcl", "NaohSolid", "CopperMetal", "Magnesium", "PermanganateSolid", "Ethanol", "Agno3Solid", "GoldMetal", "Bleach"])
 }
 
 const FavoritesSet = LoadFavorites()
@@ -144,15 +143,31 @@ function NormalizeEquation(Text) {
 function GetReactionList(Item, Type) {
     const Entries = new Map()
     for (const Eq of Item.Reactions ?? []) {
-        Entries.set(NormalizeEquation(Eq), { Text: Eq, Note: "" })
+        Entries.set(NormalizeEquation(Eq), { Text: Eq, Note: "", Type: "Reaction" })
     }
     if (Type === "Chemical" && Item.Key) {
+        const CachedAi = globalThis.LabAi?.GetCachedReactions(Item.Key)
+        if (Array.isArray(CachedAi)) {
+            for (const Entry of CachedAi) {
+                if (Entry?.Equation) {
+                    Entries.set(NormalizeEquation(Entry.Equation), {
+                        Text: Entry.Equation,
+                        Note: Entry.Note ?? "",
+                        Type: Entry.Type ?? "Reaction"
+                    })
+                }
+            }
+        }
         for (const Recipe of globalThis.Recipes ?? []) {
-            const Involved = Recipe.Reactants.some(R => R.Key === Item.Key)
-                || Recipe.Products.some(P => P.Key === Item.Key)
+            const Involved = (Recipe.Reactants ?? []).some(R => R.Key === Item.Key)
+                || (Recipe.Products ?? []).some(P => P.Key === Item.Key)
                 || (Recipe.Catalysts ?? []).some(C => C.Key === Item.Key)
             if (!Involved) continue
-            Entries.set(NormalizeEquation(Recipe.Equation), { Text: Recipe.Equation, Note: Recipe.Note ?? "" })
+            Entries.set(NormalizeEquation(Recipe.Equation), {
+                Text: Recipe.Equation,
+                Note: Recipe.Note ?? "",
+                Type: Recipe.Name || "Reaction"
+            })
         }
     }
     return [...Entries.values()]
@@ -176,13 +191,13 @@ let SolidSpawnLength = 1.55
 let InteractionMode = "Hand"
 let ActiveChemical = globalThis.Chemicals.find(C => C.Name === "Water") ?? globalThis.Chemicals[0]
 let ActiveTool = "Hand"
-let HeldConsumable = null
 let HeldPhColor = null
 let HeldPhText = ""
 let TubeStartVessel = null
 let SearchQuery = ""
 let PendingPourVessel = null
 let PendingPourRelY = 0.5
+let LeftMouseHeld = false
 
 function SyncSolidBuilderUi() {
     const ShowBar = CurrentDrawer === "Chemicals" && (CurrentChemCategory === "Solid" || CurrentChemCategory === "Organic" || CurrentChemCategory === "Favorites")
@@ -282,12 +297,14 @@ ActiveIndicator.addEventListener("click", () => {
 let PopCurrentTab = "Properties"
 let PopCurrentItem = null
 let PopCurrentType = null
+let PopLoadingReactions = false
 
 function ShowPopover(Item, Type, AnchorRect) {
     PopCurrentItem = Item
     PopCurrentType = Type
+    PopLoadingReactions = false
     RenderPopoverContent()
-    const PopW = Math.min(300, window.innerWidth - 24)
+    const PopW = Math.min(308, window.innerWidth - 24)
     Popover.style.width = `${PopW}px`
     const Left = Math.max(12, Math.min(window.innerWidth - PopW - 12, AnchorRect.left + AnchorRect.width * 0.5 - PopW * 0.5))
     const ArrowX = Math.max(20, Math.min(PopW - 20, (AnchorRect.left + AnchorRect.width * 0.5) - Left))
@@ -295,6 +312,16 @@ function ShowPopover(Item, Type, AnchorRect) {
     Popover.style.left = `${Left}px`
     Popover.style.top = `${Math.min(window.innerHeight - 220, AnchorRect.bottom + 12)}px`
     Popover.classList.add("Visible")
+
+    if (Type === "Chemical" && Item && globalThis.LabAi && !globalThis.LabAi.GetCachedReactions(Item.Key)) {
+        PopLoadingReactions = true
+        globalThis.LabAi.GetChemicalReactions(Item).then(() => {
+            PopLoadingReactions = false
+            if (PopCurrentItem === Item) RenderPopoverContent()
+        }).catch(() => {
+            PopLoadingReactions = false
+        })
+    }
 }
 
 function RenderPopoverContent() {
@@ -316,18 +343,14 @@ function RenderPopoverContent() {
 
     const Entries = GetReactionList(Item, Type)
     const ReactCount = Entries.length
-    if (ReactCount > 0) {
-        const TabReact = document.createElement("button")
-        TabReact.className = "PopTab" + (PopCurrentTab === "Reactions" ? " Active" : "")
-        TabReact.textContent = `Reactions ${ReactCount}`
-        TabReact.addEventListener("click", () => {
-            PopCurrentTab = "Reactions"
-            RenderPopoverContent()
-        })
-        Tabs.append(TabReact)
-    } else if (PopCurrentTab === "Reactions") {
-        PopCurrentTab = "Properties"
-    }
+    const TabReact = document.createElement("button")
+    TabReact.className = "PopTab" + (PopCurrentTab === "Reactions" ? " Active" : "")
+    TabReact.textContent = ReactCount > 0 ? `Reactions ${ReactCount}` : "Reactions"
+    TabReact.addEventListener("click", () => {
+        PopCurrentTab = "Reactions"
+        RenderPopoverContent()
+    })
+    Tabs.append(TabReact)
     Popover.append(Tabs)
 
     if (PopCurrentTab === "Properties") {
@@ -411,21 +434,40 @@ function RenderPopoverContent() {
     } else {
         const List = document.createElement("div")
         List.className = "PopReactionsList"
-        for (const Entry of Entries) {
-            const Row = document.createElement("div")
-            Row.className = "PopReactionItem"
-            const Main = document.createElement("div")
-            Main.textContent = Entry.Text
-            Row.append(Main)
-            if (Entry.Note) {
-                const Note = document.createElement("div")
-                Note.style.fontSize = "10px"
-                Note.style.opacity = "0.62"
-                Note.style.marginTop = "2px"
-                Note.textContent = Entry.Note
-                Row.append(Note)
+        if (Entries.length === 0 && PopLoadingReactions) {
+            const LoadingCard = document.createElement("div")
+            LoadingCard.className = "PopLoading"
+            LoadingCard.textContent = "Analyzing stoichiometric reactions..."
+            List.append(LoadingCard)
+        } else if (Entries.length === 0) {
+            const EmptyCard = document.createElement("div")
+            EmptyCard.className = "PopReactionItem"
+            EmptyCard.style.fontStyle = "italic"
+            EmptyCard.style.opacity = "0.75"
+            EmptyCard.textContent = "No documented reaction kinetics for this specimen."
+            List.append(EmptyCard)
+        } else {
+            for (const Entry of Entries) {
+                const Row = document.createElement("div")
+                Row.className = "PopReactionItem"
+                if (Entry.Type) {
+                    const TypeTag = document.createElement("span")
+                    TypeTag.className = "PopReactionType"
+                    TypeTag.textContent = Entry.Type
+                    Row.append(TypeTag)
+                }
+                const Eq = document.createElement("div")
+                Eq.className = "PopReactionEq"
+                Eq.textContent = Entry.Text
+                Row.append(Eq)
+                if (Entry.Note) {
+                    const Note = document.createElement("div")
+                    Note.className = "PopReactionNote"
+                    Note.textContent = Entry.Note
+                    Row.append(Note)
+                }
+                List.append(Row)
             }
-            List.append(Row)
         }
         Popover.append(List)
     }
@@ -574,8 +616,11 @@ function RenderShelf() {
 
             const Img = document.createElement("img")
             Img.className = "VialArt"
-            Img.src = GetReagentJarArt(Chem, Index)
+            Img.src = Chem.Image
             Img.alt = Chem.Name
+            Img.onerror = () => {
+                Img.src = GetReagentJarArt(Chem, Index)
+            }
 
             const FormulaEl = document.createElement("span")
             FormulaEl.className = "VialFormula" + (FormulaFlat.length >= 6 ? " Compact" : "")
@@ -830,7 +875,7 @@ function GenerateLabReport() {
                 const CompStr = Summary.length
                     ? Summary.map(S => `${S.Formula.map(P => P.replace("-", "")).join("")} (${S.Amount.toFixed(1)}mL)`).join(", ")
                     : "Empty"
-                const StatusStr = V.HasBalloon ? `Balloon (${Math.round(V.BalloonVolume)}mL)` : V.Sealed ? "Sealed (Stoppered)" : "Open Vessel"
+                const StatusStr = V.HasBalloon ? `Balloon (${Math.round(V.BalloonVolume)}mL)` : V.Sealed ? "Stoppered" : "Open Vessel"
                 return `
                   <tr>
                     <td><strong>${V.Name}</strong>${V.Label ? ` &ldquo;${V.Label}&rdquo;` : ""}</td>
@@ -859,14 +904,121 @@ function GenerateLabReport() {
     }
     ReportBody.append(SecInventory)
 
-    const SignBlock = document.createElement("div")
-    SignBlock.className = "DocSignBlock"
-    SignBlock.innerHTML = `
-      <div class="DocSignLine">
-        Principal Investigator / Instructor Signature
-      </div>
+    const AnalysisSection = document.createElement("div")
+    AnalysisSection.className = "DocSection"
+    AnalysisSection.innerHTML = `
+      <h3 class="DocSectionHeading">III. Analytical Kinetics &amp; Stoichiometric Investigation</h3>
+      <div class="DocLoadingCard">Synthesizing quantitative analytical report &amp; thermodynamic kinetics...</div>
     `
-    ReportBody.append(SignBlock)
+    ReportBody.append(AnalysisSection)
+
+    const Snapshot = {
+        AmbientTemp: AppPhysics.AmbientTemperature,
+        AirComposition: AppPhysics.AirComposition,
+        History: [...AppPhysics.Chemistry.ReactionHistory],
+        Vessels: Vessels.map(V => ({
+            Name: V.Name,
+            Label: V.Label || "",
+            Temp: V.Temperature,
+            Pressure: V.Pressure,
+            Sealed: V.Sealed,
+            HasBalloon: V.HasBalloon,
+            BalloonVolume: V.BalloonVolume,
+            Contents: AppPhysics.Chemistry.SummarizeVessel(V)
+        })),
+        SolidObjects: Solids.map(S => ({
+            Name: S.Name,
+            Shape: S.Shape,
+            Temp: S.Temperature,
+            MassGrams: S.VolumeMl * S.Density,
+            Submerged: S.SubmergedVesselId !== -1,
+            Formula: S.Formula.join("")
+        }))
+    }
+
+    LabAi.GenerateLabReportAnalysis(Snapshot).then(Analysis => {
+        AnalysisSection.innerHTML = `
+          <h3 class="DocSectionHeading">III. Analytical Kinetics &amp; Stoichiometric Investigation</h3>
+          <div class="DocAbstractBox">${Analysis.Abstract || "Laboratory synthesis and reaction kinetics verified."}</div>
+          ${Analysis.Observations?.length ? `
+            <div style="margin-bottom: 14px;">
+              <strong style="display: block; font-family: 'Fragment Mono', monospace; font-size: 10.5px; text-transform: uppercase; color: #475569; margin-bottom: 6px;">Empirical Observations &amp; Physical State Transformations</strong>
+              <ul class="DocObsList">
+                ${Analysis.Observations.map(Obs => `<li>${Obs}</li>`).join("")}
+              </ul>
+            </div>
+          ` : ""}
+          ${Analysis.ReactionAnalyses?.length ? `
+            <div style="margin-bottom: 14px;">
+              <strong style="display: block; font-family: 'Fragment Mono', monospace; font-size: 10.5px; text-transform: uppercase; color: #475569; margin-bottom: 6px;">Reaction Mechanisms &amp; Thermodynamic Profiles</strong>
+              <div class="DocAnalysisGrid">
+                ${Analysis.ReactionAnalyses.map(R => `
+                  <div class="DocAnalysisCard">
+                    <div class="DocAnalysisHead">
+                      <span class="DocAnalysisEq">${R.Equation}</span>
+                      <span class="DocAnalysisTag">${R.Type}</span>
+                    </div>
+                    <p class="DocAnalysisText"><strong>Mechanism:</strong> ${R.Mechanism}</p>
+                    <p class="DocAnalysisText"><strong>Thermodynamics:</strong> ${R.Thermodynamics}</p>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+          ` : ""}
+          ${Analysis.SafetyNotes?.length ? `
+            <div class="DocSafetyBox">
+              <strong>Laboratory Safety &amp; Protocol Guidelines:</strong>
+              <ul>
+                ${Analysis.SafetyNotes.map(Note => `<li>${Note}</li>`).join("")}
+              </ul>
+            </div>
+          ` : ""}
+          ${Analysis.NextExperiments?.length ? `
+            <div style="margin-bottom: 14px;">
+              <strong style="display: block; font-family: 'Fragment Mono', monospace; font-size: 10.5px; text-transform: uppercase; color: #475569; margin-bottom: 6px;">Proposed Follow-up Experimental Protocols</strong>
+              <div class="DocNextGrid">
+                ${Analysis.NextExperiments.map(Ex => `
+                  <div class="DocNextCard">
+                    <div class="DocNextTitle">${Ex.Title}</div>
+                    <div class="DocNextReagents">${Ex.Reagents}</div>
+                    <div class="DocNextOutcome">${Ex.ExpectedOutcome}</div>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+          ` : ""}
+          ${Analysis.Conclusion ? `
+            <div class="DocConclusionBox">
+              <strong>Analytical Conclusion:</strong> ${Analysis.Conclusion}
+            </div>
+          ` : ""}
+        `
+        const SignBlock = document.createElement("div")
+        SignBlock.className = "DocSignBlock"
+        SignBlock.innerHTML = `
+          <div class="DocFooterMeta">Certified Analytical Report &bull; Document Verified</div>
+          <div class="DocSignLine">Principal Investigator / Analyst Signature</div>
+        `
+        AnalysisSection.append(SignBlock)
+    }).catch(() => {
+        const Fallback = LabAi.BuildFallbackReport(Snapshot)
+        AnalysisSection.innerHTML = `
+          <h3 class="DocSectionHeading">III. Analytical Kinetics &amp; Stoichiometric Investigation</h3>
+          <div class="DocAbstractBox">${Fallback.Abstract}</div>
+          <ul class="DocObsList">
+            ${Fallback.Observations.map(Obs => `<li>${Obs}</li>`).join("")}
+          </ul>
+          <div class="DocSafetyBox">
+            <strong>Laboratory Safety &amp; Protocol Guidelines:</strong>
+            <ul>
+              ${Fallback.SafetyNotes.map(Note => `<li>${Note}</li>`).join("")}
+            </ul>
+          </div>
+          <div class="DocConclusionBox">
+            <strong>Analytical Conclusion:</strong> ${Fallback.Conclusion}
+          </div>
+        `
+    })
 }
 
 function ClassifyEquation(Eq) {
@@ -878,7 +1030,7 @@ function ClassifyEquation(Eq) {
     if (Eq.includes("Benedict")) return "Redox Test"
     if (Eq.includes("Synthesis")) return "Combination"
     if (Eq.includes("Redox")) return "Redox"
-    if (Eq.includes("Blood Red") || Eq.includes("Royal Blue")) return "Complexation"
+    if (Eq.includes("Blood Red") || Eq.includes("Royal Blue") || Eq.includes("Blue") || Eq.includes("Complex")) return "Complexation"
     if (Eq.includes("Volcano")) return "Thermal Decomposition"
     if (Eq.includes("Explosion") || Eq.includes("Burning") || Eq.includes("Combustion") || Eq.includes("Detonation") || Eq.includes("Bright Flash")) return "Combustion / Redox"
     if (Eq.includes("Neutralization") || Eq.includes("H⁺ + OH⁻")) return "Acid-Base Neutralization"
@@ -1134,8 +1286,8 @@ function OpenContextMenu(Target) {
         ContextMenu.append(Actions)
 
         AddSliderRow(ContextMenu, "Size", Target.Scale, 0.6, 1.6, 0.05, "x", Val => { Target.Scale = Val })
-        AddSliderRow(ContextMenu, "Width", Target.WidthScale, 0.6, 1.6, 0.05, "x", Val => { Target.WidthScale = Val })
-        AddSliderRow(ContextMenu, "Height", Target.HeightScale, 0.6, 1.6, 0.05, "x", Val => { Target.HeightScale = Val })
+        AddSliderRow(ContextMenu, "Width", Target.WidthScale, 0.6, 1.6, 0.05, "x", Val => { Target.Scale = Val })
+        AddSliderRow(ContextMenu, "Height", Target.HeightScale, 0.6, 1.6, 0.05, "x", Val => { Target.Scale = Val })
     }
 
     const ColorRow = document.createElement("div")
@@ -1207,6 +1359,7 @@ ContextMenu.addEventListener("pointerleave", Event => {
 })
 
 document.addEventListener("pointerdown", Event => {
+    if (Event.pointerType === "mouse" && Event.button === 0) LeftMouseHeld = true
     const InsidePopover = Popover.contains(Event.target)
     if (Popover.classList.contains("Visible") && !InsidePopover && !Event.target.closest(".InfoBtn")) {
         HidePopover()
@@ -1214,6 +1367,18 @@ document.addEventListener("pointerdown", Event => {
     if (TopDrawer.classList.contains("Open") && !TopDrawer.contains(Event.target) && !InsidePopover && !Event.target.closest(".CircleBtn")) {
         ToggleDrawer(false)
     }
+})
+
+window.addEventListener("pointerup", Event => {
+    if (Event.pointerType === "mouse" && Event.button === 0) LeftMouseHeld = false
+})
+
+window.addEventListener("pointercancel", Event => {
+    if (Event.pointerType === "mouse") LeftMouseHeld = false
+})
+
+window.addEventListener("blur", () => {
+    LeftMouseHeld = false
 })
 
 UpdateActiveIndicator()
@@ -1513,6 +1678,7 @@ Canvas.addEventListener("wheel", Event => {
 }, { passive: false })
 
 Canvas.addEventListener("pointerdown", Event => {
+    if (Event.pointerType === "mouse" && Event.button === 0) LeftMouseHeld = true
     HidePopover()
     PointerX = Event.clientX
     PointerY = Event.clientY
@@ -1639,7 +1805,6 @@ Canvas.addEventListener("pointerdown", Event => {
 
     if (InteractionMode === "Tool") {
         if (ActiveTool === "Match") {
-            HeldConsumable = "Match"
             if (HitS) LightSolidObject(HitS.SolidObject)
             else if (HitV) LightVessel(HitV.Vessel)
             else if (HitE && HitE.Equipment.HasFlame) {
@@ -1649,7 +1814,6 @@ Canvas.addEventListener("pointerdown", Event => {
             return
         }
         if (ActiveTool === "Freeze") {
-            HeldConsumable = "Freeze"
             if (HitV) FreezeVessel(HitV.Vessel)
             return
         }
@@ -1663,7 +1827,6 @@ Canvas.addEventListener("pointerdown", Event => {
             return
         }
         if (ActiveTool === "PhPaper") {
-            HeldConsumable = "PhPaper"
             HeldPhColor = [0.3, 0.85, 0.35]
             HeldPhText = "pH ~7"
             if (HitV && HitV.Vessel.TotalLiquidVolume > 0.05) {
@@ -1888,6 +2051,7 @@ window.addEventListener("pointermove", Event => {
 })
 
 function EndPointer(Event) {
+    if (Event.pointerType === "mouse" && Event.button === 0) LeftMouseHeld = false
     const WasMulti = ActivePointers.size >= 2
     ActivePointers.delete(Event.pointerId)
     if (WasMulti) {
@@ -1929,15 +2093,6 @@ function EndPointer(Event) {
 
     ToolTargetVessel = null
     ClearToolStates()
-    if (HeldConsumable === "Match" || HeldConsumable === "PhPaper" || HeldConsumable === "Freeze") {
-        HeldConsumable = null
-        HeldPhColor = null
-        HeldPhText = ""
-        InteractionMode = "Hand"
-        ActiveTool = "Hand"
-        UpdateActiveIndicator()
-        RenderShelf()
-    }
 }
 
 window.addEventListener("pointerup", EndPointer)
@@ -2025,7 +2180,7 @@ function Frame(Now) {
         else if (Hint === "dip") TooltipText = DipLatched ? (Depth > 0.005 ? `Lowered ${Math.round(Depth * 10)} cm` : "Drag the slider to lower") : "Release to hold it over the vessel"
         TooltipVisible = !!TooltipText
         AppRenderer.ActiveCursor = null
-    } else if (HeldConsumable === "Match") {
+    } else if (InteractionMode === "Tool" && ActiveTool === "Match") {
         AppRenderer.ActiveCursor = {
             X: PointerX,
             Y: PointerY,
@@ -2034,14 +2189,16 @@ function Frame(Now) {
             Color: "rgba(255, 140, 40, 0.95)",
             DoseLabel: false
         }
-        if (AppPhysics.Particles) {
+        if (LeftMouseHeld && AppPhysics.Particles) {
             const Bench = AppRenderer.ScreenToBench(PointerX, PointerY, 0.25)
             if (Math.random() < 0.9) AppPhysics.Particles.EmitFlame(-1, Bench[0], 0.28, Bench[2], false, 0.55)
             if (Math.random() < 0.55) AppPhysics.Particles.EmitSmoke(Bench[0], 0.34, Bench[2], [0.1, 0.1, 0.11], 1.0, -1)
         }
-        if (HoverSolid) LightSolidObject(HoverSolid.SolidObject)
-        else if (HoverHit) LightVessel(HoverHit.Vessel)
-    } else if (HeldConsumable === "Freeze") {
+        if (LeftMouseHeld) {
+            if (HoverSolid) LightSolidObject(HoverSolid.SolidObject)
+            else if (HoverHit) LightVessel(HoverHit.Vessel)
+        }
+    } else if (InteractionMode === "Tool" && ActiveTool === "Freeze") {
         AppRenderer.ActiveCursor = {
             X: PointerX,
             Y: PointerY,
@@ -2051,8 +2208,8 @@ function Frame(Now) {
             DoseLabel: false
         }
         if (HoverHit) FreezeVessel(HoverHit.Vessel)
-    } else if (HeldConsumable === "PhPaper") {
-        const [R, G, B] = (HeldPhColor || [0.3, 0.85, 0.35]).map(V => Math.round(V * 255))
+    } else if (InteractionMode === "Tool" && ActiveTool === "PhPaper") {
+        const [R, G, B] = (HeldPhColor || [0.98, 0.88, 0.28]).map(V => Math.round(V * 255))
         AppRenderer.ActiveCursor = {
             X: PointerX,
             Y: PointerY,
@@ -2061,7 +2218,7 @@ function Frame(Now) {
             Color: `rgba(${R}, ${G}, ${B}, 0.95)`,
             DoseLabel: false
         }
-        TooltipText = HeldPhText || "pH Paper"
+        TooltipText = HeldPhText || "pH Paper (Dip into liquid)"
         TooltipVisible = true
     } else if (InteractionMode === "Tool" && ActiveTool === "Thermometer") {
         if (HoverSolid) {
@@ -2119,7 +2276,7 @@ function Frame(Now) {
             const V = ActiveVessel
             const IsGas = ActiveChemical.State === "Gas"
             if (V.Sealed || V.HasBalloon) {
-                TooltipText = V.HasBalloon ? "Balloon attached (remove first)" : "Sealed (uncork first)"
+                TooltipText = V.HasBalloon ? "Balloon attached (remove first)" : "Stoppered (uncork first)"
                 TooltipVisible = true
                 AppRenderer.ActiveCursor = {
                     X: PointerX,
@@ -2202,4 +2359,3 @@ function Frame(Now) {
 }
 
 requestAnimationFrame(Frame)
-

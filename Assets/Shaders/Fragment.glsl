@@ -99,10 +99,10 @@ float FragRadiusAt(float T) {
         return 0.065 + (TopRadius - 0.065) * ((U - 0.44) / 0.56);
     }
     if (ShapeId == 8) {
-        if (U < 0.20) return 0.05;
-        if (U < 0.58) return 0.05 + (BaseRadius - 0.05) * sin((U - 0.20) / 0.38 * 1.5707963);
-        if (U < 0.86) {
-            float Tm = (U - 0.58) / 0.28;
+        if (U < 0.26) return 0.042;
+        if (U < 0.68) return 0.042 + (BaseRadius - 0.042) * sin((U - 0.26) / 0.42 * 1.5707963);
+        if (U < 0.88) {
+            float Tm = (U - 0.68) / 0.20;
             return mix(BaseRadius, NeckRadius, Tm * Tm * (3.0 - 2.0 * Tm));
         }
         return NeckRadius;
@@ -479,19 +479,19 @@ void main() {
     float NdotL = max(dot(N, SunDir), 0.0);
     vec3 H = normalize(V + SunDir);
 
-    float Spec = pow(max(dot(N, H), 0.0), 42.0) * 0.52;
-    float Fresnel = pow(1.0 - NdotV, 2.4);
-    float Subsurf = pow(clamp(dot(V, -SunDir) * 0.5 + 0.5, 0.0, 1.0), 2.0) * 0.35;
+    float Spec = pow(max(dot(N, H), 0.0), 48.0) * 0.65;
+    float Fresnel = pow(1.0 - NdotV, 2.6);
+    float Subsurf = pow(clamp(dot(V, -SunDir) * 0.5 + 0.5, 0.0, 1.0), 2.2) * 0.42;
 
-    float GasMask = smoothstep(0.08, 0.45, VU) * clamp(Inflation * 1.4, 0.0, 1.0);
-    vec3 RubberCol = mix(BalloonColor, GasColor * 0.95 + BalloonColor * 0.22, clamp(GasDensity * 1.5, 0.0, 0.82) * GasMask * NdotV);
-    vec3 PtLight = PointLightTerm(VWorldPos, N, V, 36.0, 0.35, 0.25);
+    float GasMask = smoothstep(0.06, 0.42, VU) * clamp(Inflation * 1.3, 0.0, 1.0);
+    vec3 RubberCol = mix(BalloonColor, GasColor * 0.92 + BalloonColor * 0.25, clamp(GasDensity * 1.4, 0.0, 0.80) * GasMask * NdotV);
+    vec3 PtLight = PointLightTerm(VWorldPos, N, V, 42.0, 0.35, 0.30);
 
-    vec3 Col = RubberCol * (0.44 + 0.56 * NdotL + Subsurf) + vec3(1.0) * (Spec + Fresnel * 0.24) + PtLight * RubberCol;
+    vec3 Col = RubberCol * (0.42 + 0.58 * NdotL + Subsurf) + vec3(1.0) * (Spec + Fresnel * 0.28) + PtLight * RubberCol;
     Col = mix(Col, vec3(0.65, 0.92, 1.0), Highlight * 0.30);
 
-    float Alpha = clamp(mix(0.84, 0.58, clamp(Inflation * 0.65, 0.0, 1.0)) + Fresnel * 0.28 + Spec * 0.25, 0.48, 0.95);
-    if (!gl_FrontFacing) Alpha *= 0.45;
+    float Alpha = clamp(mix(0.86, 0.54, clamp(Inflation * 0.70, 0.0, 1.0)) + Fresnel * 0.30 + Spec * 0.22, 0.46, 0.96);
+    if (!gl_FrontFacing) Alpha *= 0.42;
     OutColor = vec4(Col, Alpha);
 }
 #endif
@@ -938,25 +938,31 @@ void main() {
     }
 
     if (Mode > 1.5) {
-        float Fresnel = pow(1.0 - NdotV, 2.2);
-        float Spec1 = pow(max(dot(N, H), 0.0), 96.0) * 1.45;
+        float Fresnel = pow(1.0 - NdotV, 2.4);
+        float Spec1 = pow(max(dot(N, H), 0.0), 96.0) * 1.55;
         vec3 H2 = normalize(V + normalize(vec3(0.65, 0.45, -0.35)));
-        float Spec2 = pow(max(dot(N, H2), 0.0), 42.0) * 0.48;
+        float Spec2 = pow(max(dot(N, H2), 0.0), 44.0) * 0.52;
         vec3 RimCol = mix(VColor * 0.92, vec3(0.95, 0.99, 1.0), 0.58 + Fresnel * 0.42);
         vec3 Col = RimCol * (0.65 + 0.35 * NdotL) + vec3(1.0) * (Spec1 + Spec2);
-        float Alpha = clamp((0.08 + Fresnel * 0.74 + (Spec1 + Spec2) * 0.45) * LifeFade, 0.03, 0.92);
+        float Alpha = clamp((0.10 + Fresnel * 0.72 + (Spec1 + Spec2) * 0.46) * LifeFade, 0.04, 0.94);
         if (Alpha < 0.02) discard;
         OutColor = vec4(Col, Alpha);
         return;
     }
 
-    float Voxel = clamp(Mode, 0.0, 1.0);
+    if (Mode > 0.5) {
+        float Spec = pow(max(dot(N, H), 0.0), 54.0) * 0.78;
+        float FacetShade = max(0.35, dot(N, SunDir) * 0.5 + 0.5);
+        float EdgeGlint = pow(1.0 - NdotV, 2.5) * 0.45;
+        vec3 CrystCol = VColor * FacetShade + vec3(1.0) * (Spec + EdgeGlint);
+        float Alpha = clamp((0.85 + Spec * 0.35) * LifeFade, 0.1, 0.98);
+        if (Alpha < 0.02) discard;
+        OutColor = vec4(CrystCol, Alpha);
+        return;
+    }
+
     float RSph = length(VLocal);
-    float RBox = max(abs(VLocal.x), max(abs(VLocal.y), abs(VLocal.z)));
-    float ShapeR = mix(RSph, RBox, Voxel);
-    float Shell = 1.0 - smoothstep(mix(0.35, 0.55, Voxel), 1.05, ShapeR);
-    float Density = exp(-ShapeR * ShapeR * mix(1.6, 3.8, Soft)) * Shell;
-    Density = mix(Density, Shell * Shell * (1.0 - ShapeR * 0.35), Voxel * 0.65);
+    float Density = exp(-RSph * RSph * mix(1.8, 3.8, Soft));
 
     if (Soft > 0.55 && Heat < 0.05) {
         float WrapL = clamp(dot(N, SunDir) * 0.45 + 0.55, 0.2, 1.0);

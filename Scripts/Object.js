@@ -444,14 +444,11 @@ globalThis.Vessel = class Vessel extends globalThis.Object {
             return this.BottomFillet(this.BaseRadius * (0.94 + 0.06 * Math.sin(T * Math.PI)), T)
         }
         if (this.Shape === "Separatory") {
-            const Stem = 0.05
-            if (T < 0.20) return Stem
-            if (T < 0.58) {
-                const U = (T - 0.20) / 0.38
-                return Stem + (this.BaseRadius - Stem) * Math.sin(U * Math.PI * 0.5)
-            }
-            if (T < 0.86) {
-                const U = (T - 0.58) / 0.28
+            const Stem = 0.042
+            if (T < 0.26) return Stem
+            if (T < 0.68) return Stem + (this.BaseRadius - Stem) * Math.sin(((T - 0.26) / 0.42) * Math.PI * 0.5)
+            if (T < 0.88) {
+                const U = (T - 0.68) / 0.20
                 return this.BaseRadius + (this.NeckRadius - this.BaseRadius) * U * U * (3 - 2 * U)
             }
             return this.NeckRadius

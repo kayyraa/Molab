@@ -1,12 +1,9 @@
 @import url("https://fonts.googleapis.com/css2?family=Fragment+Mono:ital@0;1&family=Lora:ital,wght@0,400;0,600;0,700;1,400&display=swap");
 
 :root {
-    --Primary: rgb(255, 255, 255);
+    --Primary: #fff;
     --Secondary: rgb(120, 200, 255);
     --Background: rgb(48, 118, 210);
-    --Glass: rgba(255, 255, 255, 0.14);
-    --GlassStrong: rgba(255, 255, 255, 0.24);
-    --GlassBorder: rgba(255, 255, 255, 0.28);
     --Shadow: 0 12px 32px rgba(8, 24, 52, 0.24);
     --Ease: cubic-bezier(0.22, 1, 0.36, 1);
     --Fast: 0.18s;
@@ -17,1904 +14,337 @@
     --SafeRight: env(safe-area-inset-right, 0px);
 }
 
-* {
-    box-sizing: border-box;
-    font-family: "Fragment Mono", monospace;
-    user-select: none;
-    -webkit-user-select: none;
-    -webkit-tap-highlight-color: transparent;
-}
-
-html,
-body {
-    overscroll-behavior: none;
-}
-
-body {
-    background: radial-gradient(ellipse at 50% 42%, rgb(68, 146, 232) 0%, rgb(46, 112, 202) 55%, rgb(34, 88, 174) 100%);
-    color: var(--Primary);
-    margin: 0;
-    overflow: hidden;
-    width: 100vw;
-    height: 100vh;
-    height: 100dvh;
-}
-
-button {
-    touch-action: manipulation;
-}
-
-.Icon {
-    pointer-events: none;
-    transition: filter var(--Med) var(--Ease), opacity var(--Med) var(--Ease);
-}
-
-.Canvas {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    display: block;
-    touch-action: none;
-}
-
-.TopLauncher {
-    position: absolute;
-    top: calc(14px + var(--SafeTop));
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 8;
-    display: flex;
-    align-items: center;
-    gap: 28px;
-    transition: opacity var(--Fast) var(--Ease), transform var(--Fast) var(--Ease);
-}
-
-.CircleBtn {
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-    border: none;
-    background: transparent;
-    padding: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: transform var(--Fast) var(--Ease), filter var(--Fast) var(--Ease);
-}
-
-.CircleBtn:hover {
-    transform: scale(1.12);
-}
-
-.CircleBtn.Active {
-    transform: scale(1.14);
-    filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.65));
-}
-
-.CircleGlyph {
-    display: block;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-}
-
-.HollowGlyph {
-    border: 1.8px solid rgba(255, 255, 255, 0.92);
-    background: rgba(255, 255, 255, 0.06);
-}
-
-.CircleBtn.Active .HollowGlyph {
-    border-width: 2.2px;
-    background: rgba(255, 255, 255, 0.22);
-}
-
-.ColorGlyph {
-    background: linear-gradient(155deg, #8ee8ff 0%, #7c8cff 48%, #e474f0 100%);
-    box-shadow: 0 2px 8px rgba(10, 28, 66, 0.28);
-}
-
-.StripedGlyph {
-    background: repeating-linear-gradient(
-        -45deg,
-        rgba(255, 255, 255, 0.94) 0px,
-        rgba(255, 255, 255, 0.94) 2px,
-        transparent 2px,
-        transparent 6px
-    );
-    border: none;
-}
-
-.TopDrawer {
-    position: absolute;
-    top: 0;
-    left: 50%;
-    transform: translate(-50%, -115%);
-    z-index: 7;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    max-width: min(1240px, calc(100vw - 16px));
-    width: max-content;
-    opacity: 0;
-    pointer-events: none;
-    transition: transform var(--Med) var(--Ease), opacity var(--Med) var(--Ease);
-}
-
-.TopDrawer.Open {
-    transform: translate(-50%, 0);
-    opacity: 1;
-    pointer-events: auto;
-}
-
-.DrawerBody {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: calc(54px + var(--SafeTop)) 14px 12px 14px;
-    background: linear-gradient(180deg, rgba(16, 48, 98, 0.50) 0%, rgba(255, 255, 255, 0.14) 84%, rgba(255, 255, 255, 0.30) 100%);
-    border: 1px solid rgba(255, 255, 255, 0.26);
-    border-top: none;
-    border-radius: 0 0 18px 18px;
-    backdrop-filter: blur(18px) saturate(1.2);
-    -webkit-backdrop-filter: blur(18px) saturate(1.2);
-    box-shadow: var(--Shadow);
-    max-width: 100%;
-}
-
-.ChemControls {
-    display: none;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-    justify-content: center;
-    margin-bottom: 8px;
-    max-width: 100%;
-}
-
-.TopDrawer[data-mode="Chemicals"] .ChemControls {
-    display: flex;
-}
-
-.TabGroup {
-    display: flex;
-    align-items: stretch;
-    flex-shrink: 0;
-    background: rgba(12, 38, 78, 0.36);
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    border-radius: 0 11px 0 11px;
-    padding: 0;
-    gap: 0;
-    overflow: hidden;
-    max-width: 100%;
-}
-
-.ShelfTab {
-    border: none;
-    background: transparent;
-    color: rgba(255, 255, 255, 0.88);
-    font-size: 11px;
-    padding: 6px 13px;
-    border-radius: 0;
-    cursor: pointer;
-    white-space: nowrap;
-    flex-shrink: 0;
-    transition: background var(--Fast) var(--Ease), color var(--Fast) var(--Ease);
-}
-
-.TabGroup .ShelfTab + .ShelfTab {
-    border-left: 1px solid rgba(255, 255, 255, 0.18);
-}
-
-.TabGroup .ShelfTab:first-child {
-    border-radius: 0 0 0 10px;
-}
-
-.TabGroup .ShelfTab:last-child {
-    border-radius: 0 10px 0 0;
-}
-
-.ShelfTab:hover {
-    background: rgba(255, 255, 255, 0.14);
-}
-
-.ShelfTab.Active {
-    background: rgba(255, 255, 255, 0.94);
-    color: rgb(32, 92, 174);
-    font-weight: 700;
-    box-shadow: 0 2px 8px rgba(8, 30, 70, 0.18);
-}
-
-.ShelfTab.SeparateTab {
-    background: rgba(12, 38, 78, 0.36);
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    border-radius: 0 11px 0 11px;
-    padding: 6px 13px;
-}
-
-.ShelfTab.SeparateTab:hover {
-    background: rgba(255, 255, 255, 0.14);
-    border-color: rgba(255, 255, 255, 0.42);
-}
-
-.ShelfTab.SeparateTab.Active {
-    background: rgba(255, 255, 255, 0.94);
-    color: rgb(32, 92, 174);
-    border-color: rgba(255, 255, 255, 0.94);
-}
-
-.StarTab {
-    padding: 5px 11px;
-    font-size: 13px;
-}
-
-.SearchWrap {
-    display: flex;
-    align-items: center;
-}
-
-.SearchInput {
-    width: 132px;
-    background: rgba(12, 38, 78, 0.36);
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    border-radius: 10px;
-    color: var(--Primary);
-    font-size: 11px;
-    padding: 6px 11px;
-    outline: none;
-    user-select: text;
-    -webkit-user-select: text;
-    transition: border-color var(--Fast) var(--Ease), background var(--Fast) var(--Ease);
-}
-
-.SearchInput::placeholder {
-    color: rgba(255, 255, 255, 0.58);
-}
-
-.SearchInput:focus {
-    border-color: rgba(255, 255, 255, 0.65);
-    background: rgba(12, 38, 78, 0.52);
-}
-
-.SolidBuilderBar {
-    display: none;
-    align-items: center;
-    justify-content: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 8px;
-    max-width: 100%;
-}
-
-.TopDrawer[data-mode="Chemicals"][data-solid-bar="true"] .SolidBuilderBar {
-    display: flex;
-}
-
-.SolidModeGroup,
-.SolidShapeGroup {
-    display: flex;
-    align-items: stretch;
-    background: rgba(12, 38, 78, 0.36);
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    border-radius: 0 9px 0 9px;
-    overflow: hidden;
-}
-
-.SolidModeBtn,
-.ShapePickBtn {
-    border: none;
-    background: transparent;
-    color: rgba(255, 255, 255, 0.86);
-    font-size: 10.5px;
-    padding: 5px 10px;
-    border-radius: 0;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: background var(--Fast) var(--Ease), color var(--Fast) var(--Ease);
-}
-
-.SolidModeBtn + .SolidModeBtn,
-.ShapePickBtn + .ShapePickBtn {
-    border-left: 1px solid rgba(255, 255, 255, 0.16);
-}
-
-.SolidModeBtn.Active,
-.ShapePickBtn.Active {
-    background: rgba(255, 255, 255, 0.92);
-    color: rgb(32, 92, 174);
-    font-weight: 700;
-}
-
-.SolidPartSpecs {
-    display: none;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-
-.SolidBuilderBar[data-solid-mode="Object"] .SolidPartSpecs {
-    display: flex;
-}
-
-.SpecSliderWrap {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 10px;
-    color: rgba(255, 255, 255, 0.90);
-    background: rgba(12, 38, 78, 0.32);
-    border: 1px solid rgba(255, 255, 255, 0.20);
-    border-radius: 8px;
-    padding: 3px 8px;
-}
-
-.SpecSliderWrap input[type="range"] {
-    width: 68px;
-}
-
-.SpecSliderWrap strong {
-    min-width: 32px;
-    text-align: right;
-    font-size: 10px;
-}
-
-.ShelfRail {
-    display: flex;
-    align-items: flex-end;
-    gap: 8px;
-    max-width: min(1180px, calc(100vw - 44px));
-    overflow-x: auto;
-    overflow-y: hidden;
-    padding: 8px 12px 10px 12px;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.15) 86%, rgba(255, 255, 255, 0.34) 100%);
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    border-radius: 14px;
-    overscroll-behavior-x: contain;
-    -webkit-overflow-scrolling: touch;
-    touch-action: pan-x;
-}
-
-.ShelfRail.ApparatusGrid {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-    overflow-x: auto;
-}
-
-.ApparatusRow {
-    display: flex;
-    align-items: flex-end;
-    gap: 8px;
-    justify-content: center;
-}
-
-.ShelfRail::-webkit-scrollbar {
-    height: 5px;
-}
-
-.ShelfRail::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.34);
-    border-radius: 5px;
-}
-
-.DrawerCollapse {
-    margin-top: 6px;
-    width: 44px;
-    height: 16px;
-    border: none;
-    background: transparent;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    padding: 0;
-}
-
-.CollapseBar {
-    width: 34px;
-    height: 3.5px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.56);
-    transition: background var(--Fast) var(--Ease), transform var(--Fast) var(--Ease);
-}
-
-.DrawerCollapse:hover .CollapseBar {
-    background: rgba(255, 255, 255, 0.92);
-    transform: scaleX(1.1);
-}
-
-.ShelfCard {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 3px;
-    min-width: 82px;
-    height: 88px;
-    padding: 6px 6px 5px 6px;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.10);
-    cursor: pointer;
-    flex-shrink: 0;
-    transition: transform var(--Med) var(--Ease), background var(--Fast) var(--Ease), border-color var(--Fast) var(--Ease);
-}
-
-.ShelfCard:hover {
-    transform: translateY(-3px);
-    background: rgba(255, 255, 255, 0.16);
-    border-color: rgba(255, 255, 255, 0.38);
-}
-
-.ShelfCard.Active {
-    background: rgba(255, 255, 255, 0.26);
-    border-color: rgba(255, 255, 255, 0.92);
-    box-shadow: 0 6px 16px rgba(10, 38, 86, 0.28);
-}
-
-.ShelfCard img {
-    width: 52px;
-    height: 52px;
-    object-fit: contain;
-    pointer-events: none;
-    filter: drop-shadow(0 4px 8px rgba(8, 25, 55, 0.34));
-    transition: transform var(--Med) var(--Ease);
-}
-
-.ShelfCard:hover img {
-    transform: scale(1.05);
-}
-
-.VialCard {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: flex-end;
-    width: 72px;
-    height: 94px;
-    padding: 2px;
-    border-radius: 12px;
-    background: transparent;
-    border: 1px solid transparent;
-    cursor: pointer;
-    flex-shrink: 0;
-    transition: transform var(--Med) var(--Ease), background var(--Fast) var(--Ease), border-color var(--Fast) var(--Ease);
-}
-
-.VialCard:hover {
-    transform: translateY(-4px);
-    background: rgba(255, 255, 255, 0.14);
-    border-color: rgba(255, 255, 255, 0.30);
-}
-
-.VialCard.Active {
-    background: rgba(255, 255, 255, 0.24);
-    border-color: rgba(255, 255, 255, 0.92);
-    box-shadow: 0 6px 16px rgba(10, 38, 86, 0.28);
-}
-
-.VialArt {
-    width: 62px;
-    height: 78px;
-    object-fit: contain;
-    pointer-events: none;
-    filter: drop-shadow(0 4px 6px rgba(8, 25, 55, 0.35));
-}
-
-.VialFormula {
-    position: absolute;
-    left: 4px;
-    right: 4px;
-    top: 40px;
-    text-align: center;
-    font-size: 10px;
-    font-weight: 700;
-    line-height: 1;
-    white-space: nowrap;
-    overflow: hidden;
-    pointer-events: none;
-    letter-spacing: -0.2px;
-}
-
-.VialFormula.Compact {
-    font-size: 8px;
-    letter-spacing: -0.4px;
-}
-
-.ShelfLabel {
-    font-size: 9.5px;
-    line-height: 1.1;
-    text-align: center;
-    white-space: nowrap;
-    color: rgba(255, 255, 255, 0.96);
-    text-shadow: 0 1px 2px rgba(8, 24, 52, 0.42);
-}
-
-.ShelfSub {
-    font-size: 8.5px;
-    opacity: 0.72;
-    white-space: nowrap;
-}
-
-.InfoBtn {
-    position: absolute;
-    top: 3px;
-    right: 3px;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    border: 1px solid rgba(255, 255, 255, 0.5);
-    background: rgba(14, 42, 86, 0.65);
-    color: var(--Primary);
-    font-size: 9px;
-    line-height: 14px;
-    text-align: center;
-    padding: 0;
-    cursor: pointer;
-    opacity: 0;
-    transition: opacity var(--Fast) var(--Ease), transform var(--Fast) var(--Ease);
-    z-index: 2;
-}
-
-.VialCard:hover .InfoBtn,
-.ShelfCard:hover .InfoBtn {
-    opacity: 1;
-}
-
-.InfoBtn:hover {
-    background: rgba(255, 255, 255, 0.28);
-    transform: scale(1.1);
-}
-
-.ReactionStack {
-    position: absolute;
-    top: calc(56px + var(--SafeTop));
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 4;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    pointer-events: none;
-    max-width: 94vw;
-}
-
-.ReactionBanner {
-    padding: 4px 14px;
-    border-radius: 999px;
-    font-size: clamp(13px, 2.2vw, 20px);
-    font-weight: 400;
-    white-space: nowrap;
-    letter-spacing: 0.2px;
-    color: rgba(255, 255, 255, 0.94);
-    text-shadow: 0 2px 8px rgba(8, 25, 55, 0.28);
-    opacity: 0;
-    transform: translateY(-4px);
-    transition: opacity 0.35s var(--Ease), transform 0.35s var(--Ease);
-    max-width: 94vw;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.ReactionBanner.Visible {
-    opacity: 1;
-    transform: translateY(0);
-}
-
-.HistoryToggle {
-    pointer-events: auto;
-    border: none;
-    background: transparent;
-    color: rgba(255, 255, 255, 0.7);
-    font-size: 16px;
-    line-height: 1;
-    cursor: pointer;
-    padding: 2px 12px;
-    display: none;
-}
-
-.HistoryToggle.Visible {
-    display: block;
-}
-
-.ReactionHistory {
-    pointer-events: auto;
-    display: none;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 260px;
-    max-width: min(460px, 92vw);
-    max-height: 220px;
-    overflow-y: auto;
-    padding: 10px 14px;
-    border-radius: 14px;
-    background: rgba(14, 42, 88, 0.68);
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    box-shadow: var(--Shadow);
-    font-size: 12px;
-}
-
-.ReactionHistory.Open {
-    display: flex;
-}
-
-.HistoryRow {
-    padding: 4px 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-    color: rgba(255, 255, 255, 0.92);
-}
-
-.HistoryRow:last-child {
-    border-bottom: none;
-}
-
-.ActiveIndicator {
-    position: absolute;
-    top: calc(12px + var(--SafeTop));
-    left: calc(14px + var(--SafeLeft));
-    z-index: 5;
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    background: rgba(14, 42, 88, 0.38);
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    border-radius: 999px;
-    padding: 6px 14px;
-    font-size: 11px;
-    color: var(--Primary);
-    cursor: pointer;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 280px;
-    backdrop-filter: blur(12px) saturate(1.15);
-    -webkit-backdrop-filter: blur(12px) saturate(1.15);
-    box-shadow: 0 4px 14px rgba(8, 24, 52, 0.16);
-    transition: background var(--Fast) var(--Ease), transform var(--Fast) var(--Ease);
-}
-
-.ActiveIndicator:hover {
-    background: rgba(255, 255, 255, 0.22);
-    transform: translateY(-1px);
-}
-
-.ActiveIndicator span:last-child {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.ActiveDot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    border: 1px solid rgba(255, 255, 255, 0.65);
-    flex-shrink: 0;
-}
-
-.Popover {
-    position: absolute;
-    z-index: 9;
-    width: 286px;
-    background: rgba(255, 255, 255, 0.98);
-    color: rgb(28, 42, 64);
-    border-radius: 16px;
-    padding: 12px 16px 14px 16px;
-    box-shadow: 0 18px 44px rgba(8, 24, 52, 0.30);
-    display: none;
-    font-size: 11.5px;
-    animation: PopIn 0.18s var(--Ease);
-}
-
-.Popover::before {
-    content: "";
-    position: absolute;
-    top: -8px;
-    left: var(--PopArrowLeft, 50%);
-    transform: translateX(-50%);
-    border-left: 8px solid transparent;
-    border-right: 8px solid transparent;
-    border-bottom: 8px solid rgba(255, 255, 255, 0.98);
-}
-
-@keyframes PopIn {
-    from { opacity: 0; transform: translateY(6px) scale(0.98); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-@keyframes SheetIn {
-    from { opacity: 0; transform: translateY(24px); }
-    to { opacity: 1; transform: translateY(0); }
-}
-
-.Popover.Visible {
-    display: block;
-}
-
-.PopTabs {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 20px;
-    border-bottom: 1px solid rgba(20, 44, 80, 0.12);
-    padding-bottom: 8px;
-    margin-bottom: 10px;
-}
-
-.PopTab {
-    border: none;
-    background: transparent;
-    color: rgba(28, 42, 64, 0.48);
-    font-size: 12px;
-    font-weight: 700;
-    cursor: pointer;
-    padding: 2px 4px;
-}
-
-.PopTab.Active {
-    color: rgb(24, 38, 60);
-}
-
-.PopHead {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 4px;
-}
-
-.PopHeadLeft {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-}
-
-.PopStar {
-    border: none;
-    background: transparent;
-    color: rgb(180, 192, 210);
-    font-size: 16px;
-    line-height: 1;
-    cursor: pointer;
-    padding: 0;
-}
-
-.PopStar.Active {
-    color: rgb(245, 166, 35);
-}
-
-.PopoverTitle {
-    font-size: 13.5px;
-    font-weight: 700;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.PopMolar {
-    font-size: 12.5px;
-    color: rgb(62, 114, 184);
-    font-weight: 700;
-    flex-shrink: 0;
-}
-
-.PopoverFormula {
-    font-size: 11px;
-    color: rgb(62, 114, 184);
-    margin-bottom: 8px;
-}
-
-.PopoverRow {
-    display: flex;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 6px 0;
-    border-top: 1px solid rgba(20, 44, 80, 0.10);
-}
-
-.PopThermal {
-    display: flex;
-    justify-content: space-between;
-    padding-top: 8px;
-    margin-top: 4px;
-    border-top: 1px solid rgba(20, 44, 80, 0.10);
-    font-weight: 700;
-}
-
-.PopReactionsList {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    max-height: 180px;
-    overflow-y: auto;
-}
-
-.PopReactionItem {
-    padding: 6px 8px;
-    border-radius: 8px;
-    background: rgba(42, 98, 178, 0.08);
-    font-size: 11px;
-    color: rgb(24, 48, 86);
-}
-
-.CursorTooltip {
-    position: absolute;
-    z-index: 10;
-    pointer-events: none;
-    background: rgba(14, 42, 88, 0.78);
-    color: #ffffff;
-    border: 1px solid rgba(255, 255, 255, 0.35);
-    border-radius: 999px;
-    padding: 6px 14px;
-    font-size: 11px;
-    white-space: nowrap;
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    box-shadow: 0 4px 14px rgba(8, 24, 52, 0.28);
-    display: none;
-    transform: translate(14px, -14px);
-    transition: opacity var(--Fast) var(--Ease);
-}
-
-.CursorTooltip.Visible {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.ContextMenu {
-    position: absolute;
-    z-index: 7;
-    width: 256px;
-    max-height: calc(100dvh - 24px);
-    overflow-y: auto;
-    background: rgba(12, 34, 70, 0.84);
-    color: var(--Primary);
-    border: 1px solid rgba(255, 255, 255, 0.26);
-    border-radius: 14px;
-    padding: 12px 14px;
-    backdrop-filter: blur(16px) saturate(1.15);
-    -webkit-backdrop-filter: blur(16px) saturate(1.15);
-    box-shadow: 0 14px 34px rgba(8, 22, 48, 0.34);
-    display: none;
-    font-size: 11px;
-    animation: PopIn 0.18s var(--Ease);
-}
-
-.ContextMenu.Visible {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.MenuHeader {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-}
-
-.MenuHeadBtns {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
-}
-
-.MenuTitle {
-    font-size: 12px;
-    font-weight: 700;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.MenuDelete {
-    border: 1px solid rgba(255, 130, 130, 0.45);
-    background: rgba(255, 85, 85, 0.22);
-    color: rgb(255, 196, 196);
-    font-size: 10px;
-    padding: 3px 8px;
-    border-radius: 7px;
-    cursor: pointer;
-}
-
-.MenuDelete:hover {
-    background: rgba(255, 85, 85, 0.45);
-}
-
-.MenuClose {
-    display: none;
-    border: none;
-    background: rgba(255, 255, 255, 0.14);
-    color: var(--Primary);
-    width: 26px;
-    height: 26px;
-    border-radius: 50%;
-    font-size: 16px;
-    line-height: 1;
-    cursor: pointer;
-    padding: 0;
-}
-
-.MenuInput {
-    width: 100%;
-    background: rgba(255, 255, 255, 0.12);
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    border-radius: 8px;
-    color: var(--Primary);
-    font-size: 11px;
-    padding: 5px 9px;
-    outline: none;
-    user-select: text;
-    -webkit-user-select: text;
-}
-
-.MenuRow {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-}
-
-.MenuRow label {
-    font-size: 10px;
-    opacity: 0.85;
-    white-space: nowrap;
-}
-
-.MenuRow input[type="range"] {
-    flex: 1;
-    min-width: 0;
-    accent-color: rgb(135, 210, 255);
-    cursor: pointer;
-}
-
-.MenuVal {
-    font-size: 10px;
-    width: 44px;
-    text-align: right;
-    opacity: 0.9;
-    flex-shrink: 0;
-}
-
-.MenuActions {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
-}
-
-.MenuBtn {
-    flex: 1;
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    background: rgba(255, 255, 255, 0.1);
-    color: var(--Primary);
-    font-size: 10px;
-    padding: 5px 8px;
-    border-radius: 8px;
-    cursor: pointer;
-    white-space: nowrap;
-}
-
-.MenuBtn:hover {
-    background: rgba(255, 255, 255, 0.22);
-}
-
-.MenuBtn.Active {
-    background: rgba(255, 165, 68, 0.88);
-    color: rgb(28, 22, 14);
-    border-color: rgba(255, 215, 145, 0.95);
-    font-weight: 700;
-}
-
-.MenuColors {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-}
-
-.Swatch {
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    border: 1.5px solid rgba(255, 255, 255, 0.55);
-    cursor: pointer;
-    padding: 0;
-}
-
-.MenuColorPicker {
-    width: 24px;
-    height: 18px;
-    border: none;
-    background: transparent;
-    padding: 0;
-    cursor: pointer;
-}
-
-.SettingsModal,
-.ReportModal {
-    position: fixed;
-    inset: 0;
-    z-index: 12;
-    background: rgba(8, 22, 48, 0.52);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    display: none;
-    align-items: center;
-    justify-content: center;
-    padding: 12px;
-}
-
-.SettingsModal.Visible,
-.ReportModal.Visible {
-    display: flex;
-}
-
-.ModalCard {
-    width: min(380px, 92vw);
-    max-height: calc(100dvh - 24px);
-    overflow-y: auto;
-    background: rgba(255, 255, 255, 0.97);
-    color: rgb(26, 40, 62);
-    border-radius: 18px;
-    padding: 16px 18px;
-    box-shadow: 0 24px 52px rgba(8, 22, 50, 0.36);
-    animation: PopIn 0.2s var(--Ease);
-}
-
-.ReportCard {
-    width: min(720px, 94vw);
-    max-height: 86vh;
-    max-height: 86dvh;
-    display: flex;
-    flex-direction: column;
-    background: #fdfdfd;
-    padding: 24px 28px;
-    border-radius: 8px;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
-}
-
-.ModalHead {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-bottom: 10px;
-    border-bottom: 1px solid rgba(20, 44, 80, 0.12);
-    margin-bottom: 12px;
-}
-
-.ModalTitle {
-    font-size: 14px;
-    font-weight: 700;
-}
-
-.ModalClose,
-.ReportClose {
-    border: none;
-    background: rgba(20, 44, 80, 0.08);
-    color: rgb(26, 40, 62);
-    width: 26px;
-    height: 26px;
-    border-radius: 50%;
-    font-size: 16px;
-    cursor: pointer;
-    flex-shrink: 0;
-}
-
-.ModalBody {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    font-size: 11.5px;
-}
-
-.SettingRow {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-}
-
-.SettingCtrl {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.SpeedPills,
-.AirPills {
-    display: flex;
-    gap: 4px;
-    flex-wrap: wrap;
-}
-
-.SpeedBtn,
-.AirBtn,
-.TogglePill,
-.ReportBtn {
-    border: 1px solid rgba(36, 92, 174, 0.22);
-    background: rgba(36, 92, 174, 0.08);
-    color: rgb(26, 40, 62);
-    padding: 5px 9px;
-    border-radius: 8px;
-    font-size: 10.5px;
-    cursor: pointer;
-}
-
-.SpeedBtn.Active,
-.AirBtn.Active,
-.TogglePill.Active {
-    background: rgb(42, 108, 200);
-    color: #fff;
-    border-color: rgb(42, 108, 200);
-    font-weight: 700;
-}
-
-.SettingActions {
-    display: flex;
-    justify-content: flex-end;
-    padding-top: 6px;
-    border-top: 1px solid rgba(20, 44, 80, 0.1);
-}
-
-.ReportBtn {
-    width: 100%;
-    padding: 8px 12px;
-    font-weight: 700;
-}
-
-.ReportBody {
-    overflow-y: auto;
-    font-family: "Lora", serif;
-    color: #1e293b;
-    padding: 10px 14px 20px 14px;
-    background: #ffffff;
-    border: 1px solid #e2e8f0;
-    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.04);
-    user-select: text;
-    -webkit-user-select: text;
-}
-
-.ReportBody * {
-    user-select: text;
-    -webkit-user-select: text;
-}
-
-.DocHeader {
-    border-bottom: 2px solid #0f172a;
-    padding-bottom: 12px;
-    margin-bottom: 18px;
-}
-
-.DocOrg {
-    font-size: 10px;
-    letter-spacing: 1.5px;
-    text-transform: uppercase;
-    color: #64748b;
-    margin: 0 0 4px 0;
-}
-
-.DocTitle {
-    font-size: 22px;
-    font-weight: 700;
-    color: #0f172a;
-    margin: 0 0 8px 0;
-}
-
-.DocMetaGrid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 6px 16px;
-    font-size: 11px;
-    color: #475569;
-}
-
-.DocSection {
-    margin-bottom: 20px;
-}
-
-.DocSectionHeading {
-    font-size: 13px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.8px;
-    color: #0f172a;
-    border-bottom: 1px solid #cbd5e1;
-    padding-bottom: 4px;
-    margin: 0 0 10px 0;
-}
-
-.DocTableWrap {
-    width: 100%;
-    overflow-x: auto;
-}
-
-.DocTable {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 11px;
-    margin-bottom: 8px;
-}
-
-.DocTable th,
-.DocTable td {
-    border: 1px solid #cbd5e1;
-    padding: 6px 10px;
-    text-align: left;
-}
-
-.DocTable th {
-    background: #f1f5f9;
-    font-weight: 700;
-    color: #0f172a;
-}
-
-.DocSignBlock {
-    margin-top: 28px;
-    display: flex;
-    justify-content: flex-end;
-}
-
-.DocSignLine {
-    width: 220px;
-    max-width: 100%;
-    border-top: 1px solid #0f172a;
-    padding-top: 4px;
-    text-align: center;
-    font-size: 11px;
-    color: #475569;
-}
-
-nav[Floating] {
-    position: absolute;
-    left: calc(12px + var(--SafeLeft));
-    bottom: calc(10px + var(--SafeBottom));
-    z-index: 4;
-    font-size: 11px;
-    color: rgba(255, 255, 255, 0.72);
-    pointer-events: none;
-    white-space: nowrap;
-}
-
-.BottomControls {
-    position: absolute;
-    right: calc(16px + var(--SafeRight));
-    bottom: calc(14px + var(--SafeBottom));
-    z-index: 5;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.IconHudBtn {
-    height: 30px;
-    min-width: 32px;
-    padding: 0 9px;
-    border: 1.5px solid rgba(255, 255, 255, 0.78);
-    background: rgba(14, 42, 88, 0.24);
-    color: rgba(255, 255, 255, 0.94);
-    font-size: 14px;
-    line-height: 1;
-    border-radius: 999px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    transition: background var(--Fast) var(--Ease), transform var(--Fast) var(--Ease);
-}
-
-.IconHudBtn:hover {
-    background: rgba(255, 255, 255, 0.22);
-    transform: translateY(-1px);
-}
-
-.IconHudBtn.Active {
-    background: rgba(255, 255, 255, 0.94);
-    color: rgb(28, 86, 162);
-    border-color: #fff;
-    font-weight: 700;
-}
-
-.LabelUnitBtn {
-    font-size: 10.5px;
-    font-weight: 700;
-}
-
-.ZoomWrap {
-    position: absolute;
-    right: calc(16px + var(--SafeRight));
-    bottom: calc(58px + var(--SafeBottom));
-    z-index: 5;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.ZoomBtn {
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-    border: 1.5px solid rgba(255, 255, 255, 0.78);
-    background: rgba(14, 42, 88, 0.24);
-    color: rgba(255, 255, 255, 0.94);
-    font-size: 18px;
-    line-height: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    cursor: pointer;
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    touch-action: none;
-    transition: background var(--Fast) var(--Ease), transform var(--Fast) var(--Ease);
-}
-
-.ZoomBtn:hover {
-    background: rgba(255, 255, 255, 0.22);
-}
-
-.ZoomBtn:active {
-    transform: scale(0.92);
-    background: rgba(255, 255, 255, 0.34);
-}
-
-input[type="range"] {
-    -webkit-appearance: none;
-    appearance: none;
-    height: 6px;
-    border-radius: 999px;
-    background: linear-gradient(90deg, rgba(120, 190, 255, 0.45), rgba(160, 190, 225, 0.35));
-    outline: none;
-    border: 1px solid rgba(100, 140, 200, 0.3);
-}
-
-input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: linear-gradient(180deg, #ffffff, #d7ecff);
-    border: 1px solid rgba(40, 90, 160, 0.45);
-    box-shadow: 0 2px 6px rgba(8, 24, 52, 0.28);
-    cursor: pointer;
-}
-
-input[type="range"]::-moz-range-thumb {
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: linear-gradient(180deg, #ffffff, #d7ecff);
-    border: 1px solid rgba(40, 90, 160, 0.45);
-    cursor: pointer;
-}
-
-input[type="color"] {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 28px;
-    height: 20px;
-    border: 1px solid rgba(255, 255, 255, 0.35);
-    border-radius: 8px;
-    padding: 0;
-    background: transparent;
-    cursor: pointer;
-    overflow: hidden;
+* { box-sizing: border-box; font-family: "Fragment Mono", monospace; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+html, body { overscroll-behavior: none; }
+body { background: radial-gradient(ellipse at 50% 42%, rgb(68, 146, 232) 0%, rgb(46, 112, 202) 55%, rgb(34, 88, 174) 100%); color: var(--Primary); margin: 0; overflow: hidden; width: 100vw; height: 100vh; height: 100dvh; }
+button { touch-action: manipulation; }
+
+.Icon { pointer-events: none; transition: filter var(--Med) var(--Ease), opacity var(--Med) var(--Ease); }
+.Canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+.TopLauncher { position: absolute; top: calc(14px + var(--SafeTop)); left: 50%; transform: translateX(-50%); z-index: 8; display: flex; align-items: center; gap: 28px; transition: opacity var(--Fast) var(--Ease), transform var(--Fast) var(--Ease); }
+.CircleBtn { width: 34px; height: 34px; border-radius: 50%; border: none; background: transparent; padding: 0; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: transform var(--Fast) var(--Ease), filter var(--Fast) var(--Ease); }
+.CircleBtn:hover { transform: scale(1.12); }
+.CircleBtn.Active { transform: scale(1.14); filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.65)); }
+.CircleGlyph { display: block; width: 22px; height: 22px; border-radius: 50%; }
+.HollowGlyph { border: 1.8px solid rgba(255, 255, 255, 0.92); background: rgba(255, 255, 255, 0.06); }
+.CircleBtn.Active .HollowGlyph { border-width: 2.2px; background: rgba(255, 255, 255, 0.22); }
+.ColorGlyph { background: linear-gradient(155deg, #8ee8ff 0%, #7c8cff 48%, #e474f0 100%); box-shadow: 0 2px 8px rgba(10, 28, 66, 0.28); }
+.StripedGlyph { background: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.94) 0 2px, transparent 2px 6px); border: none; }
+
+.TopDrawer { position: absolute; top: 0; left: 50%; transform: translate(-50%, -115%); z-index: 7; display: flex; flex-direction: column; align-items: center; max-width: min(1240px, calc(100vw - 16px)); width: max-content; opacity: 0; pointer-events: none; transition: transform var(--Med) var(--Ease), opacity var(--Med) var(--Ease); }
+.TopDrawer.Open { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+.DrawerBody { display: flex; flex-direction: column; align-items: center; padding: calc(54px + var(--SafeTop)) 14px 12px; background: linear-gradient(180deg, rgba(16, 48, 98, 0.50) 0%, rgba(255, 255, 255, 0.14) 84%, rgba(255, 255, 255, 0.30) 100%); border: 1px solid rgba(255, 255, 255, 0.26); border-top: none; border-radius: 0 0 18px 18px; backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2); box-shadow: var(--Shadow); max-width: 100%; }
+
+.ChemControls { display: none; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; max-width: 100%; }
+.TopDrawer[data-mode="Chemicals"] .ChemControls { display: flex; }
+
+.TabGroup { display: inline-flex; align-items: stretch; flex-shrink: 0; height: 30px; background: rgba(12, 38, 78, 0.36); border: 1px solid rgba(255, 255, 255, 0.24); border-radius: 10px; overflow: hidden; max-width: 100%; }
+.ShelfTab { display: inline-flex; align-items: center; justify-content: center; height: 30px; border: none; background: transparent; color: rgba(255, 255, 255, 0.88); font-size: 11px; line-height: 1; padding: 0 13px; border-radius: 0; cursor: pointer; white-space: nowrap; flex-shrink: 0; transition: background var(--Fast) var(--Ease), color var(--Fast) var(--Ease); }
+.TabGroup .ShelfTab { height: 100%; }
+.TabGroup .ShelfTab + .ShelfTab { border-left: 1px solid rgba(255, 255, 255, 0.18); }
+.TabGroup .ShelfTab:first-child { border-radius: 9px 0 0 9px; }
+.TabGroup .ShelfTab:last-child { border-radius: 0 9px 9px 0; }
+.ShelfTab:hover { background: rgba(255, 255, 255, 0.14); }
+.ShelfTab.Active { background: rgba(255, 255, 255, 0.94); color: rgb(32, 92, 174); font-weight: 700; box-shadow: 0 2px 8px rgba(8, 30, 70, 0.18); }
+
+.ShelfTab.SeparateTab { background: rgba(12, 38, 78, 0.36); border: 1px solid rgba(255, 255, 255, 0.24); border-radius: 10px; padding: 0 13px; height: 30px; }
+.ShelfTab.SeparateTab:hover { background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.42); }
+.ShelfTab.SeparateTab.Active { background: rgba(255, 255, 255, 0.94); color: rgb(32, 92, 174); border-color: rgba(255, 255, 255, 0.94); }
+.StarTab { width: 34px; padding: 0 !important; font-size: 14px; }
+
+.SearchWrap { display: flex; align-items: center; }
+.SearchInput { width: 132px; height: 30px; background: rgba(12, 38, 78, 0.36); border: 1px solid rgba(255, 255, 255, 0.24); border-radius: 10px; color: var(--Primary); font-size: 11px; padding: 0 11px; outline: none; user-select: text; -webkit-user-select: text; transition: border-color var(--Fast) var(--Ease), background var(--Fast) var(--Ease); }
+.SearchInput::placeholder { color: rgba(255, 255, 255, 0.58); }
+.SearchInput:focus { border-color: rgba(255, 255, 255, 0.65); background: rgba(12, 38, 78, 0.52); }
+
+.SolidBuilderBar { display: none; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; max-width: 100%; }
+.TopDrawer[data-mode="Chemicals"][data-solid-bar="true"] .SolidBuilderBar { display: flex; }
+.SolidModeGroup, .SolidShapeGroup { display: inline-flex; align-items: stretch; height: 26px; background: rgba(12, 38, 78, 0.36); border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 9px; overflow: hidden; }
+.SolidModeBtn, .ShapePickBtn { display: inline-flex; align-items: center; justify-content: center; height: 100%; border: none; background: transparent; color: rgba(255, 255, 255, 0.86); font-size: 10.5px; line-height: 1; padding: 0 10px; border-radius: 0; cursor: pointer; white-space: nowrap; transition: background var(--Fast) var(--Ease), color var(--Fast) var(--Ease); }
+.SolidModeBtn + .SolidModeBtn, .ShapePickBtn + .ShapePickBtn { border-left: 1px solid rgba(255, 255, 255, 0.16); }
+.SolidModeBtn:first-child, .ShapePickBtn:first-child { border-radius: 8px 0 0 8px; }
+.SolidModeBtn:last-child, .ShapePickBtn:last-child { border-radius: 0 8px 8px 0; }
+.SolidModeBtn.Active, .ShapePickBtn.Active { background: rgba(255, 255, 255, 0.92); color: rgb(32, 92, 174); font-weight: 700; }
+.SolidPartSpecs { display: none; align-items: center; flex-wrap: wrap; gap: 8px; }
+.SolidBuilderBar[data-solid-mode="Object"] .SolidPartSpecs { display: flex; }
+.SpecSliderWrap { display: flex; align-items: center; gap: 5px; height: 26px; font-size: 10px; color: rgba(255, 255, 255, 0.90); background: rgba(12, 38, 78, 0.32); border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 9px; padding: 0 8px; }
+.SpecSliderWrap input[type="range"] { width: 68px; }
+.SpecSliderWrap strong { min-width: 32px; text-align: right; font-size: 10px; }
+
+.ShelfRail { display: flex; align-items: flex-end; gap: 8px; max-width: min(1180px, calc(100vw - 44px)); overflow-x: auto; overflow-y: hidden; padding: 8px 12px 10px; background: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.15) 86%, rgba(255, 255, 255, 0.34) 100%); border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 14px; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; touch-action: pan-x; }
+.ShelfRail.ApparatusGrid { flex-direction: column; align-items: stretch; gap: 8px; }
+.ApparatusRow { display: flex; align-items: flex-end; gap: 8px; justify-content: center; }
+.ShelfRail::-webkit-scrollbar { height: 5px; }
+.ShelfRail::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.34); border-radius: 5px; }
+.DrawerCollapse { margin-top: 6px; width: 44px; height: 16px; border: none; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+.CollapseBar { width: 34px; height: 3.5px; border-radius: 999px; background: rgba(255, 255, 255, 0.56); transition: background var(--Fast) var(--Ease), transform var(--Fast) var(--Ease); }
+.DrawerCollapse:hover .CollapseBar { background: rgba(255, 255, 255, 0.92); transform: scaleX(1.1); }
+
+.ShelfCard, .VialCard { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; border-radius: 12px; cursor: pointer; flex-shrink: 0; transition: transform var(--Med) var(--Ease), background var(--Fast) var(--Ease), border-color var(--Fast) var(--Ease); }
+.ShelfCard { gap: 3px; min-width: 82px; height: 88px; padding: 6px 6px 5px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.10); }
+.ShelfCard:hover { transform: translateY(-3px); background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.38); }
+.ShelfCard.Active, .VialCard.Active { background: rgba(255, 255, 255, 0.25); border-color: rgba(255, 255, 255, 0.92); box-shadow: 0 6px 16px rgba(10, 38, 86, 0.28); }
+.ShelfCard img { width: 52px; height: 52px; object-fit: contain; pointer-events: none; filter: drop-shadow(0 4px 8px rgba(8, 25, 55, 0.34)); transition: transform var(--Med) var(--Ease); }
+.ShelfCard:hover img { transform: scale(1.05); }
+.VialCard { width: 72px; height: 94px; padding: 2px; background: transparent; border: 1px solid transparent; }
+.VialCard:hover { transform: translateY(-4px); background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.30); }
+.VialArt { width: 62px; height: 78px; object-fit: contain; pointer-events: none; filter: drop-shadow(0 4px 6px rgba(8, 25, 55, 0.35)); }
+.VialFormula { position: absolute; left: 4px; right: 4px; top: 40px; text-align: center; font-size: 10px; font-weight: 700; line-height: 1; white-space: nowrap; overflow: hidden; pointer-events: none; letter-spacing: -0.2px; }
+.VialFormula.Compact { font-size: 8px; letter-spacing: -0.4px; }
+.ShelfLabel { font-size: 9.5px; line-height: 1.1; text-align: center; white-space: nowrap; color: rgba(255, 255, 255, 0.96); text-shadow: 0 1px 2px rgba(8, 24, 52, 0.42); }
+.ShelfSub { font-size: 8.5px; opacity: 0.72; white-space: nowrap; }
+
+.InfoBtn { position: absolute; top: 3px; right: 3px; width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.5); background: rgba(14, 42, 86, 0.65); color: var(--Primary); font-size: 9px; line-height: 14px; text-align: center; padding: 0; cursor: pointer; opacity: 0; transition: opacity var(--Fast) var(--Ease), transform var(--Fast) var(--Ease); z-index: 2; }
+.VialCard:hover .InfoBtn, .ShelfCard:hover .InfoBtn { opacity: 1; }
+.InfoBtn:hover { background: rgba(255, 255, 255, 0.28); transform: scale(1.1); }
+
+.ReactionStack { position: absolute; top: calc(56px + var(--SafeTop)); left: 50%; transform: translateX(-50%); z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; max-width: 94vw; }
+.ReactionBanner { padding: 4px 14px; border-radius: 999px; font-size: clamp(13px, 2.2vw, 20px); white-space: nowrap; letter-spacing: 0.2px; color: rgba(255, 255, 255, 0.94); text-shadow: 0 2px 8px rgba(8, 25, 55, 0.28); opacity: 0; transform: translateY(-4px); transition: opacity 0.35s var(--Ease), transform 0.35s var(--Ease); max-width: 94vw; overflow: hidden; text-overflow: ellipsis; }
+.ReactionBanner.Visible { opacity: 1; transform: translateY(0); }
+.HistoryToggle { pointer-events: auto; border: none; background: transparent; color: rgba(255, 255, 255, 0.7); font-size: 16px; line-height: 1; cursor: pointer; padding: 2px 12px; display: none; }
+.HistoryToggle.Visible { display: block; }
+.ReactionHistory { pointer-events: auto; display: none; flex-direction: column; gap: 4px; min-width: 260px; max-width: min(460px, 92vw); max-height: 220px; overflow-y: auto; padding: 10px 14px; border-radius: 14px; background: rgba(14, 42, 88, 0.68); border: 1px solid rgba(255, 255, 255, 0.24); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--Shadow); font-size: 12px; }
+.ReactionHistory.Open { display: flex; }
+.HistoryRow { padding: 4px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.12); color: rgba(255, 255, 255, 0.92); }
+.HistoryRow:last-child { border-bottom: none; }
+
+.ActiveIndicator { position: absolute; top: calc(12px + var(--SafeTop)); left: calc(14px + var(--SafeLeft)); z-index: 5; display: flex; align-items: center; gap: 7px; background: rgba(14, 42, 88, 0.38); border: 1px solid rgba(255, 255, 255, 0.24); border-radius: 999px; padding: 6px 14px; font-size: 11px; color: var(--Primary); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; backdrop-filter: blur(12px) saturate(1.15); -webkit-backdrop-filter: blur(12px) saturate(1.15); box-shadow: 0 4px 14px rgba(8, 24, 52, 0.16); transition: background var(--Fast) var(--Ease), transform var(--Fast) var(--Ease); }
+.ActiveIndicator:hover { background: rgba(255, 255, 255, 0.22); transform: translateY(-1px); }
+.ActiveIndicator span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ActiveDot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.65); flex-shrink: 0; }
+
+.Popover { position: absolute; z-index: 9; width: 308px; background: rgba(255, 255, 255, 0.98); color: rgb(28, 42, 64); border-radius: 16px; padding: 12px 16px 14px; box-shadow: 0 18px 44px rgba(8, 24, 52, 0.30); display: none; font-size: 11.5px; animation: PopIn 0.18s var(--Ease); }
+.Popover::before { content: ""; position: absolute; top: -8px; left: var(--PopArrowLeft, 50%); transform: translateX(-50%); border-left: 8px solid transparent; border-right: 8px solid transparent; border-bottom: 8px solid rgba(255, 255, 255, 0.98); }
+.Popover.Visible { display: block; }
+
+@keyframes PopIn { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes SheetIn { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes PulseShimmer { 0%, 100% { opacity: 0.45; } 50% { opacity: 0.92; } }
+
+.PopTabs { display: flex; align-items: center; justify-content: center; gap: 20px; border-bottom: 1px solid rgba(20, 44, 80, 0.12); padding-bottom: 8px; margin-bottom: 10px; }
+.PopTab { border: none; background: transparent; color: rgba(28, 42, 64, 0.48); font-size: 12px; font-weight: 700; cursor: pointer; padding: 2px 4px; }
+.PopTab.Active { color: rgb(24, 38, 60); }
+.PopHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.PopHeadLeft { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.PopStar { border: none; background: transparent; color: rgb(180, 192, 210); font-size: 16px; line-height: 1; cursor: pointer; padding: 0; }
+.PopStar.Active { color: rgb(245, 166, 35); }
+.PopoverTitle { font-size: 13.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.PopMolar { font-size: 12.5px; color: rgb(62, 114, 184); font-weight: 700; flex-shrink: 0; }
+.PopoverFormula { font-size: 11px; color: rgb(62, 114, 184); margin-bottom: 8px; }
+.PopoverRow { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid rgba(20, 44, 80, 0.10); }
+.PopThermal { display: flex; justify-content: space-between; padding-top: 8px; margin-top: 4px; border-top: 1px solid rgba(20, 44, 80, 0.10); font-weight: 700; }
+.PopReactionsList { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+.PopReactionItem { padding: 7px 9px; border-radius: 9px; background: rgba(42, 98, 178, 0.07); border: 1px solid rgba(42, 98, 178, 0.12); font-size: 11px; color: rgb(24, 48, 86); }
+.PopReactionType { display: inline-block; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: rgb(42, 108, 200); margin-bottom: 3px; }
+.PopReactionEq { font-weight: 700; color: rgb(16, 36, 68); line-height: 1.3; word-break: break-word; }
+.PopReactionNote { font-size: 10px; color: rgba(24, 48, 86, 0.72); margin-top: 3px; line-height: 1.3; }
+.PopLoading { padding: 16px 8px; text-align: center; font-size: 11px; color: rgb(62, 114, 184); animation: PulseShimmer 1.3s ease-in-out infinite; }
+
+.CursorTooltip { position: absolute; z-index: 10; pointer-events: none; background: rgba(14, 42, 88, 0.78); color: #fff; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 999px; padding: 6px 14px; font-size: 11px; white-space: nowrap; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 4px 14px rgba(8, 24, 52, 0.28); display: none; transform: translate(14px, -14px); transition: opacity var(--Fast) var(--Ease); }
+.CursorTooltip.Visible { display: flex; align-items: center; gap: 6px; }
+
+.ContextMenu { position: absolute; z-index: 7; width: 256px; max-height: calc(100dvh - 24px); overflow-y: auto; background: rgba(12, 34, 70, 0.84); color: var(--Primary); border: 1px solid rgba(255, 255, 255, 0.26); border-radius: 14px; padding: 12px 14px; backdrop-filter: blur(16px) saturate(1.15); -webkit-backdrop-filter: blur(16px) saturate(1.15); box-shadow: 0 14px 34px rgba(8, 22, 48, 0.34); display: none; font-size: 11px; animation: PopIn 0.18s var(--Ease); }
+.ContextMenu.Visible { display: flex; flex-direction: column; gap: 8px; }
+.MenuHeader { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.MenuHeadBtns { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.MenuTitle { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.MenuDelete { border: 1px solid rgba(255, 130, 130, 0.45); background: rgba(255, 85, 85, 0.22); color: rgb(255, 196, 196); font-size: 10px; padding: 3px 8px; border-radius: 7px; cursor: pointer; }
+.MenuDelete:hover { background: rgba(255, 85, 85, 0.45); }
+.MenuClose { display: none; border: none; background: rgba(255, 255, 255, 0.14); color: var(--Primary); width: 26px; height: 26px; border-radius: 50%; font-size: 16px; line-height: 1; cursor: pointer; padding: 0; }
+.MenuInput { width: 100%; background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 8px; color: var(--Primary); font-size: 11px; padding: 5px 9px; outline: none; user-select: text; -webkit-user-select: text; }
+.MenuRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.MenuRow label { font-size: 10px; opacity: 0.85; white-space: nowrap; }
+.MenuRow input[type="range"] { flex: 1; min-width: 0; accent-color: rgb(135, 210, 255); cursor: pointer; }
+.MenuVal { font-size: 10px; width: 44px; text-align: right; opacity: 0.9; flex-shrink: 0; }
+.MenuActions { display: flex; gap: 6px; flex-wrap: wrap; }
+.MenuBtn { flex: 1; border: 1px solid rgba(255, 255, 255, 0.24); background: rgba(255, 255, 255, 0.1); color: var(--Primary); font-size: 10px; padding: 5px 8px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.MenuBtn:hover { background: rgba(255, 255, 255, 0.22); }
+.MenuBtn.Active { background: rgba(255, 165, 68, 0.88); color: rgb(28, 22, 14); border-color: rgba(255, 215, 145, 0.95); font-weight: 700; }
+.MenuColors { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
+.Swatch { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.55); cursor: pointer; padding: 0; }
+.MenuColorPicker { width: 24px; height: 18px; border: none; background: transparent; padding: 0; cursor: pointer; }
+
+.SettingsModal, .ReportModal { position: fixed; inset: 0; z-index: 12; background: rgba(8, 22, 48, 0.52); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); display: none; align-items: center; justify-content: center; padding: 12px; }
+.SettingsModal.Visible, .ReportModal.Visible { display: flex; }
+.ModalCard { width: min(380px, 92vw); max-height: calc(100dvh - 24px); overflow-y: auto; background: rgba(255, 255, 255, 0.97); color: rgb(26, 40, 62); border-radius: 18px; padding: 16px 18px; box-shadow: 0 24px 52px rgba(8, 22, 50, 0.36); animation: PopIn 0.2s var(--Ease); }
+.ReportCard { width: min(820px, 95vw); max-height: 88vh; max-height: 88dvh; display: flex; flex-direction: column; background: #f8fafc; padding: 20px 24px; border-radius: 12px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38); }
+.ModalHead { display: flex; align-items: center; justify-content: space-between; padding-bottom: 10px; border-bottom: 1px solid rgba(20, 44, 80, 0.12); margin-bottom: 12px; }
+.ModalTitle { font-size: 14px; font-weight: 700; }
+.ReportHeadActions { display: flex; align-items: center; gap: 8px; }
+.ReportActionBtn { border: 1px solid rgba(36, 92, 174, 0.25); background: rgba(42, 108, 200, 0.08); color: rgb(32, 82, 158); padding: 4px 10px; border-radius: 7px; font-size: 10.5px; font-weight: 700; cursor: pointer; }
+.ReportActionBtn:hover { background: rgba(42, 108, 200, 0.18); }
+.ModalClose, .ReportClose { border: none; background: rgba(20, 44, 80, 0.08); color: rgb(26, 40, 62); width: 26px; height: 26px; border-radius: 50%; font-size: 16px; cursor: pointer; flex-shrink: 0; }
+.ModalBody { display: flex; flex-direction: column; gap: 12px; font-size: 11.5px; }
+.SettingRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.SettingCtrl { display: flex; align-items: center; gap: 8px; }
+.SpeedPills, .AirPills { display: flex; gap: 4px; flex-wrap: wrap; }
+.SpeedBtn, .AirBtn, .TogglePill, .ReportBtn { border: 1px solid rgba(36, 92, 174, 0.22); background: rgba(36, 92, 174, 0.08); color: rgb(26, 40, 62); padding: 5px 9px; border-radius: 8px; font-size: 10.5px; cursor: pointer; }
+.SpeedBtn.Active, .AirBtn.Active, .TogglePill.Active { background: rgb(42, 108, 200); color: #fff; border-color: rgb(42, 108, 200); font-weight: 700; }
+.SettingActions { display: flex; justify-content: flex-end; padding-top: 6px; border-top: 1px solid rgba(20, 44, 80, 0.1); }
+.ReportBtn { width: 100%; padding: 8px 12px; font-weight: 700; }
+
+.ReportBody { overflow-y: auto; font-family: "Lora", serif; color: #1e293b; padding: 22px 26px 28px; background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05); user-select: text; -webkit-user-select: text; }
+.ReportBody * { user-select: text; -webkit-user-select: text; }
+.DocHeader { border-bottom: 2px solid #0f172a; padding-bottom: 14px; margin-bottom: 18px; }
+.DocOrg { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: #64748b; margin: 0 0 4px; }
+.DocTitle { font-family: "Lora", serif; font-size: 22px; font-weight: 700; color: #0f172a; margin: 4px 0 10px; line-height: 1.25; }
+.DocMetaGrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 16px; font-size: 11px; color: #475569; }
+.DocSection { margin-bottom: 20px; }
+.DocSectionHeading { font-family: "Fragment Mono", monospace; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: #0f172a; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; margin: 0 0 10px; }
+.DocAbstractBox { font-family: "Lora", serif; font-size: 13.5px; line-height: 1.6; color: #1e293b; background: #f8fafc; border-left: 3px solid #2563eb; padding: 12px 16px; border-radius: 0 6px 6px 0; margin-bottom: 18px; }
+.DocLoadingCard { font-family: "Fragment Mono", monospace; font-size: 11px; color: #2563eb; background: #eff6ff; border: 1px dashed #93c5fd; border-radius: 8px; padding: 14px 16px; text-align: center; margin-bottom: 16px; animation: PulseShimmer 1.3s ease-in-out infinite; }
+.DocObsList { margin: 0; padding-left: 18px; font-family: "Lora", serif; font-size: 12.8px; line-height: 1.55; color: #334155; }
+.DocObsList li { margin-bottom: 6px; }
+.DocAnalysisGrid { display: flex; flex-direction: column; gap: 8px; }
+.DocAnalysisCard { border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 12px; background: #f8fafc; }
+.DocAnalysisHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.DocAnalysisEq { font-family: "Fragment Mono", monospace; font-size: 12px; font-weight: 700; color: #0f172a; }
+.DocAnalysisTag { font-family: "Fragment Mono", monospace; font-size: 9.5px; font-weight: 700; color: #0369a1; background: #e0f2fe; padding: 2px 7px; border-radius: 4px; }
+.DocAnalysisText { font-family: "Lora", serif; font-size: 12.2px; line-height: 1.48; color: #334155; margin: 2px 0; }
+.DocSafetyBox { background: #fffbeb; border: 1px solid #fde68a; border-left: 3px solid #d97706; border-radius: 0 6px 6px 0; padding: 10px 14px; margin-bottom: 18px; }
+.DocSafetyBox ul { margin: 4px 0 0; padding-left: 18px; font-family: "Lora", serif; font-size: 12.2px; line-height: 1.5; color: #78350f; }
+.DocNextGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.DocNextCard { border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 12px; background: #f8fafc; }
+.DocNextTitle { font-family: "Lora", serif; font-size: 13px; font-weight: 700; color: #0f172a; margin-bottom: 4px; }
+.DocNextReagents { font-family: "Fragment Mono", monospace; font-size: 10px; color: #1d4ed8; margin-bottom: 5px; }
+.DocNextOutcome { font-family: "Lora", serif; font-size: 12px; line-height: 1.45; color: #475569; }
+.DocConclusionBox { font-family: "Lora", serif; font-size: 13px; line-height: 1.55; color: #1e293b; padding: 10px 14px; background: #f1f5f9; border-radius: 6px; }
+.DocTableWrap { width: 100%; overflow-x: auto; }
+.DocTable { width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 8px; }
+.DocTable th, .DocTable td { border: 1px solid #cbd5e1; padding: 6px 10px; text-align: left; }
+.DocTable th { background: #f1f5f9; font-weight: 700; color: #0f172a; }
+.DocSignBlock { margin-top: 28px; display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.DocFooterMeta { font-family: "Fragment Mono", monospace; font-size: 10px; color: #64748b; }
+.DocSignLine { width: 220px; max-width: 100%; border-top: 1px solid #0f172a; padding-top: 4px; text-align: center; font-size: 11px; color: #475569; }
+
+nav[Floating] { position: absolute; left: calc(12px + var(--SafeLeft)); bottom: calc(10px + var(--SafeBottom)); z-index: 4; font-size: 11px; color: rgba(255, 255, 255, 0.72); pointer-events: none; white-space: nowrap; }
+.BottomControls { position: absolute; right: calc(16px + var(--SafeRight)); bottom: calc(14px + var(--SafeBottom)); z-index: 5; display: flex; align-items: center; gap: 10px; }
+.IconHudBtn { height: 30px; min-width: 32px; padding: 0 9px; border: 1.5px solid rgba(255, 255, 255, 0.78); background: rgba(14, 42, 88, 0.24); color: rgba(255, 255, 255, 0.94); font-size: 14px; line-height: 1; border-radius: 999px; cursor: pointer; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); transition: background var(--Fast) var(--Ease), transform var(--Fast) var(--Ease); }
+.IconHudBtn:hover { background: rgba(255, 255, 255, 0.22); transform: translateY(-1px); }
+.IconHudBtn.Active { background: rgba(255, 255, 255, 0.94); color: rgb(28, 86, 162); border-color: #fff; font-weight: 700; }
+.LabelUnitBtn { font-size: 10.5px; font-weight: 700; }
+.ZoomWrap { position: absolute; right: calc(16px + var(--SafeRight)); bottom: calc(58px + var(--SafeBottom)); z-index: 5; display: flex; flex-direction: column; gap: 8px; }
+.ZoomBtn { width: 34px; height: 34px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.78); background: rgba(14, 42, 88, 0.24); color: rgba(255, 255, 255, 0.94); font-size: 18px; line-height: 1; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); touch-action: none; transition: background var(--Fast) var(--Ease), transform var(--Fast) var(--Ease); }
+.ZoomBtn:hover { background: rgba(255, 255, 255, 0.22); }
+.ZoomBtn:active { transform: scale(0.92); background: rgba(255, 255, 255, 0.34); }
+
+input[type="range"] { -webkit-appearance: none; appearance: none; height: 6px; border-radius: 999px; background: linear-gradient(90deg, rgba(120, 190, 255, 0.45), rgba(160, 190, 225, 0.35)); outline: none; border: 1px solid rgba(100, 140, 200, 0.3); }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; border-radius: 50%; background: linear-gradient(180deg, #fff, #d7ecff); border: 1px solid rgba(40, 90, 160, 0.45); box-shadow: 0 2px 6px rgba(8, 24, 52, 0.28); cursor: pointer; }
+input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: linear-gradient(180deg, #fff, #d7ecff); border: 1px solid rgba(40, 90, 160, 0.45); cursor: pointer; }
+input[type="color"] { -webkit-appearance: none; appearance: none; width: 28px; height: 20px; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 8px; padding: 0; background: transparent; cursor: pointer; overflow: hidden; }
+
+@media print {
+    body > *:not(.ReportModal) { display: none !important; }
+    .ReportModal { position: static !important; display: block !important; background: #fff !important; padding: 0 !important; }
+    .ReportCard { width: 100% !important; max-height: none !important; box-shadow: none !important; padding: 0 !important; background: #fff !important; }
+    .ReportCard .ModalHead { display: none !important; }
+    .ReportBody { border: none !important; box-shadow: none !important; padding: 0 !important; overflow: visible !important; }
 }
 
 @media (pointer: coarse) {
-    .InfoBtn {
-        opacity: 1;
-    }
-
-    .VialCard:hover,
-    .ShelfCard:hover {
-        transform: none;
-    }
+    .InfoBtn { opacity: 1; }
+    .VialCard:hover, .ShelfCard:hover { transform: none; }
 }
 
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
-    .TopLauncher {
-        gap: 22px;
-        top: calc(10px + var(--SafeTop));
-    }
-
-    .CircleBtn {
-        width: 44px;
-        height: 44px;
-    }
-
-    .CircleGlyph {
-        width: 28px;
-        height: 28px;
-    }
-
-    .TopDrawer {
-        width: 100vw;
-        max-width: 100vw;
-    }
-
-    .DrawerBody {
-        width: 100%;
-        padding: calc(64px + var(--SafeTop)) 10px 10px 10px;
-        border-left: none;
-        border-right: none;
-    }
-
-    .ChemControls {
-        width: 100%;
-        gap: 8px;
-    }
-
-    .TabGroup {
-        flex: 1 1 auto;
-    }
-
-    .TabGroup .ShelfTab {
-        flex: 1 0 auto;
-        font-size: 13px;
-        padding: 9px 10px;
-    }
-
-    .ShelfTab.SeparateTab {
-        font-size: 13px;
-        padding: 9px 12px;
-    }
-
-    .StarTab {
-        font-size: 16px;
-        padding: 8px 12px;
-    }
-
-    .SearchWrap {
-        width: 100%;
-    }
-
-    .SearchInput {
-        width: 100%;
-        font-size: 16px;
-        padding: 10px 14px;
-    }
-
-    .SolidBuilderBar {
-        width: 100%;
-        gap: 6px;
-    }
-
-    .SolidModeBtn,
-    .ShapePickBtn {
-        font-size: 12px;
-        padding: 7px 10px;
-    }
-
-    .SpecSliderWrap {
-        flex: 1 1 44%;
-        font-size: 11px;
-    }
-
-    .SpecSliderWrap input[type="range"] {
-        flex: 1;
-        width: auto;
-    }
-
-    .ShelfRail {
-        width: 100%;
-        max-width: calc(100vw - 20px);
-        gap: 10px;
-        padding: 10px;
-    }
-
-    .ApparatusRow {
-        justify-content: flex-start;
-    }
-
-    .ShelfCard {
-        min-width: 96px;
-        height: 108px;
-        gap: 4px;
-    }
-
-    .ShelfCard img {
-        width: 64px;
-        height: 64px;
-    }
-
-    .ShelfLabel {
-        font-size: 11.5px;
-    }
-
-    .ShelfSub {
-        font-size: 10px;
-    }
-
-    .VialCard {
-        width: 86px;
-        height: 112px;
-    }
-
-    .VialArt {
-        width: 76px;
-        height: 96px;
-    }
-
-    .VialFormula {
-        top: 48px;
-        font-size: 12px;
-    }
-
-    .VialFormula.Compact {
-        font-size: 9.5px;
-    }
-
-    .InfoBtn {
-        width: 24px;
-        height: 24px;
-        font-size: 12px;
-        line-height: 22px;
-        top: 2px;
-        right: 2px;
-    }
-
-    .DrawerCollapse {
-        width: 64px;
-        height: 24px;
-    }
-
-    .CollapseBar {
-        width: 48px;
-        height: 5px;
-    }
-
-    .ActiveIndicator {
-        top: auto;
-        bottom: calc(14px + var(--SafeBottom));
-        left: calc(12px + var(--SafeLeft));
-        max-width: calc(100vw - 230px);
-        min-height: 42px;
-        font-size: 12.5px;
-        padding: 8px 14px;
-    }
-
-    .ActiveDot {
-        width: 12px;
-        height: 12px;
-    }
-
-    nav[Floating] {
-        display: none;
-    }
-
-    .ReactionStack {
-        top: calc(66px + var(--SafeTop));
-    }
-
-    .ReactionBanner {
-        white-space: normal;
-        text-align: center;
-        font-size: clamp(13px, 4vw, 18px);
-        line-height: 1.3;
-        background: rgba(14, 42, 88, 0.32);
-    }
-
-    .HistoryToggle {
-        font-size: 22px;
-        padding: 4px 18px;
-    }
-
-    .ReactionHistory {
-        font-size: 13px;
-        max-height: 40dvh;
-    }
-
-    .BottomControls {
-        gap: 8px;
-    }
-
-    .IconHudBtn {
-        height: 42px;
-        min-width: 42px;
-        font-size: 18px;
-        padding: 0 10px;
-    }
-
-    .LabelUnitBtn {
-        font-size: 12.5px;
-    }
-
-    .ZoomWrap {
-        bottom: calc(66px + var(--SafeBottom));
-        gap: 10px;
-    }
-
-    .ZoomBtn {
-        width: 48px;
-        height: 48px;
-        font-size: 24px;
-    }
-
-    .CursorTooltip {
-        font-size: 12.5px;
-        padding: 8px 14px;
-        transform: translate(-50%, -64px);
-    }
-
-    .Popover {
-        font-size: 13px;
-        padding: 14px 16px 16px 16px;
-    }
-
-    .PopTab {
-        font-size: 14px;
-        padding: 6px 8px;
-    }
-
-    .PopoverTitle {
-        font-size: 15px;
-    }
-
-    .PopStar {
-        font-size: 22px;
-    }
-
-    .PopReactionItem {
-        font-size: 12.5px;
-    }
-
-    .ContextMenu {
-        left: calc(8px + var(--SafeLeft)) !important;
-        right: calc(8px + var(--SafeRight));
-        top: auto !important;
-        bottom: calc(8px + var(--SafeBottom));
-        width: auto;
-        max-height: 62dvh;
-        border-radius: 18px;
-        padding: 14px 16px 16px 16px;
-        font-size: 13px;
-        gap: 12px;
-        animation: SheetIn 0.22s var(--Ease);
-        z-index: 9;
-    }
-
-    .ContextMenu.Visible {
-        gap: 12px;
-    }
-
-    .MenuTitle {
-        font-size: 15px;
-    }
-
-    .MenuClose {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 34px;
-        height: 34px;
-        font-size: 20px;
-    }
-
-    .MenuDelete {
-        font-size: 12.5px;
-        padding: 8px 12px;
-        border-radius: 9px;
-    }
-
-    .MenuInput {
-        font-size: 16px;
-        padding: 10px 12px;
-        border-radius: 10px;
-    }
-
-    .MenuRow label {
-        font-size: 12.5px;
-        min-width: 54px;
-    }
-
-    .MenuVal {
-        font-size: 12.5px;
-        width: 54px;
-    }
-
-    .MenuBtn {
-        font-size: 13px;
-        padding: 11px 10px;
-        border-radius: 10px;
-    }
-
-    .Swatch {
-        width: 28px;
-        height: 28px;
-    }
-
-    .MenuColorPicker,
-    input[type="color"] {
-        width: 36px;
-        height: 28px;
-    }
-
-    input[type="range"] {
-        height: 8px;
-    }
-
-    input[type="range"]::-webkit-slider-thumb {
-        width: 24px;
-        height: 24px;
-    }
-
-    input[type="range"]::-moz-range-thumb {
-        width: 24px;
-        height: 24px;
-    }
-
-    .SettingsModal,
-    .ReportModal {
-        padding: 0;
-        align-items: flex-end;
-    }
-
-    .ModalCard {
-        width: 100vw;
-        max-height: 88dvh;
-        border-radius: 20px 20px 0 0;
-        padding: 18px 18px calc(18px + var(--SafeBottom)) 18px;
-        animation: SheetIn 0.24s var(--Ease);
-    }
-
-    .ModalTitle {
-        font-size: 16px;
-    }
-
-    .ModalClose,
-    .ReportClose {
-        width: 36px;
-        height: 36px;
-        font-size: 20px;
-    }
-
-    .ModalBody {
-        font-size: 13.5px;
-        gap: 16px;
-    }
-
-    .SettingRow {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 8px;
-    }
-
-    .SettingCtrl {
-        width: 100%;
-    }
-
-    .SettingCtrl input[type="range"] {
-        flex: 1;
-    }
-
-    .SpeedPills,
-    .AirPills {
-        width: 100%;
-    }
-
-    .SpeedBtn,
-    .AirBtn {
-        flex: 1;
-        font-size: 13px;
-        padding: 11px 6px;
-        border-radius: 10px;
-    }
-
-    .TogglePill {
-        font-size: 13px;
-        padding: 11px 12px;
-        border-radius: 10px;
-    }
-
-    .ReportBtn {
-        font-size: 14px;
-        padding: 13px 12px;
-        border-radius: 12px;
-    }
-
-    .ReportCard {
-        width: 100vw;
-        max-height: 94dvh;
-        padding: 16px 14px calc(14px + var(--SafeBottom)) 14px;
-    }
-
-    .ReportBody {
-        padding: 10px 10px 18px 10px;
-    }
-
-    .DocTitle {
-        font-size: 18px;
-    }
-
-    .DocMetaGrid {
-        grid-template-columns: 1fr;
-        font-size: 12px;
-    }
-
-    .DocTable {
-        font-size: 11.5px;
-        min-width: 480px;
-    }
+    .TopLauncher { gap: 22px; top: calc(10px + var(--SafeTop)); }
+    .CircleBtn { width: 44px; height: 44px; }
+    .CircleGlyph { width: 28px; height: 28px; }
+    .TopDrawer { width: 100vw; max-width: 100vw; }
+    .DrawerBody { width: 100%; padding: calc(64px + var(--SafeTop)) 10px 10px; border-left: none; border-right: none; }
+    .ChemControls { width: 100%; gap: 8px; }
+    .TabGroup { flex: 1 1 auto; height: 38px; }
+    .TabGroup .ShelfTab { flex: 1 0 auto; font-size: 13px; padding: 0 10px; }
+    .ShelfTab.SeparateTab { height: 38px; font-size: 13px; padding: 0 12px; }
+    .StarTab { width: 40px; font-size: 17px; }
+    .SearchWrap { width: 100%; }
+    .SearchInput { width: 100%; height: 38px; font-size: 16px; padding: 0 14px; }
+    .SolidBuilderBar { width: 100%; gap: 6px; }
+    .SolidModeGroup, .SolidShapeGroup { height: 34px; }
+    .SolidModeBtn, .ShapePickBtn { font-size: 12px; padding: 0 10px; }
+    .SpecSliderWrap { flex: 1 1 44%; height: 34px; font-size: 11px; }
+    .SpecSliderWrap input[type="range"] { flex: 1; width: auto; }
+    .ShelfRail { width: 100%; max-width: calc(100vw - 20px); gap: 10px; padding: 10px; }
+    .ApparatusRow { justify-content: flex-start; }
+    .ShelfCard { min-width: 96px; height: 108px; gap: 4px; }
+    .ShelfCard img { width: 64px; height: 64px; }
+    .ShelfLabel { font-size: 11.5px; }
+    .ShelfSub { font-size: 10px; }
+    .VialCard { width: 86px; height: 112px; }
+    .VialArt { width: 76px; height: 96px; }
+    .VialFormula { top: 48px; font-size: 12px; }
+    .VialFormula.Compact { font-size: 9.5px; }
+    .InfoBtn { width: 24px; height: 24px; font-size: 12px; line-height: 22px; top: 2px; right: 2px; }
+    .DrawerCollapse { width: 64px; height: 24px; }
+    .CollapseBar { width: 48px; height: 5px; }
+    .ActiveIndicator { top: auto; bottom: calc(14px + var(--SafeBottom)); left: calc(12px + var(--SafeLeft)); max-width: calc(100vw - 230px); min-height: 42px; font-size: 12.5px; padding: 8px 14px; }
+    .ActiveDot { width: 12px; height: 12px; }
+    nav[Floating] { display: none; }
+    .ReactionStack { top: calc(66px + var(--SafeTop)); }
+    .ReactionBanner { white-space: normal; text-align: center; font-size: clamp(13px, 4vw, 18px); line-height: 1.3; background: rgba(14, 42, 88, 0.32); }
+    .HistoryToggle { font-size: 22px; padding: 4px 18px; }
+    .ReactionHistory { font-size: 13px; max-height: 40dvh; }
+    .BottomControls { gap: 8px; }
+    .IconHudBtn { height: 42px; min-width: 42px; font-size: 18px; padding: 0 10px; }
+    .LabelUnitBtn { font-size: 12.5px; }
+    .ZoomWrap { bottom: calc(66px + var(--SafeBottom)); gap: 10px; }
+    .ZoomBtn { width: 48px; height: 48px; font-size: 24px; }
+    .CursorTooltip { font-size: 12.5px; padding: 8px 14px; transform: translate(-50%, -64px); }
+    .Popover { font-size: 13px; padding: 14px 16px 16px; }
+    .PopTab { font-size: 14px; padding: 6px 8px; }
+    .PopoverTitle { font-size: 15px; }
+    .PopStar { font-size: 22px; }
+    .PopReactionItem { font-size: 12.5px; }
+    .ContextMenu { left: calc(8px + var(--SafeLeft)) !important; right: calc(8px + var(--SafeRight)); top: auto !important; bottom: calc(8px + var(--SafeBottom)); width: auto; max-height: 62dvh; border-radius: 18px; padding: 14px 16px 16px; font-size: 13px; gap: 12px; animation: SheetIn 0.22s var(--Ease); z-index: 9; }
+    .ContextMenu.Visible { gap: 12px; }
+    .MenuTitle { font-size: 15px; }
+    .MenuClose { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; font-size: 20px; }
+    .MenuDelete { font-size: 12.5px; padding: 8px 12px; border-radius: 9px; }
+    .MenuInput { font-size: 16px; padding: 10px 12px; border-radius: 10px; }
+    .MenuRow label { font-size: 12.5px; min-width: 54px; }
+    .MenuVal { font-size: 12.5px; width: 54px; }
+    .MenuBtn { font-size: 13px; padding: 11px 10px; border-radius: 10px; }
+    .Swatch { width: 28px; height: 28px; }
+    .MenuColorPicker, input[type="color"] { width: 36px; height: 28px; }
+    input[type="range"] { height: 8px; }
+    input[type="range"]::-webkit-slider-thumb { width: 24px; height: 24px; }
+    input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; }
+    .SettingsModal, .ReportModal { padding: 0; align-items: flex-end; }
+    .ModalCard { width: 100vw; max-height: 88dvh; border-radius: 20px 20px 0 0; padding: 18px 18px calc(18px + var(--SafeBottom)); animation: SheetIn 0.24s var(--Ease); }
+    .ModalTitle { font-size: 16px; }
+    .ModalClose, .ReportClose { width: 36px; height: 36px; font-size: 20px; }
+    .ModalBody { font-size: 13.5px; gap: 16px; }
+    .SettingRow { flex-direction: column; align-items: stretch; gap: 8px; }
+    .SettingCtrl { width: 100%; }
+    .SettingCtrl input[type="range"] { flex: 1; }
+    .SpeedPills, .AirPills { width: 100%; }
+    .SpeedBtn, .AirBtn { flex: 1; font-size: 13px; padding: 11px 6px; border-radius: 10px; }
+    .TogglePill { font-size: 13px; padding: 11px 12px; border-radius: 10px; }
+    .ReportBtn { font-size: 14px; padding: 13px 12px; border-radius: 12px; }
+    .ReportCard { width: 100vw; max-height: 94dvh; padding: 16px 14px calc(14px + var(--SafeBottom)); }
+    .ReportBody { padding: 12px 12px 20px; }
+    .DocTitle { font-size: 18px; }
+    .DocMetaGrid { grid-template-columns: 1fr; font-size: 12px; }
+    .DocTable { font-size: 11.5px; min-width: 480px; }
 }
 
 @media (max-width: 380px) {
-    .TopLauncher {
-        gap: 16px;
-    }
-
-    .IconHudBtn {
-        height: 38px;
-        min-width: 38px;
-        font-size: 16px;
-    }
-
-    .BottomControls {
-        gap: 6px;
-    }
-
-    .ActiveIndicator {
-        max-width: calc(100vw - 200px);
-    }
-
-    .ShelfCard {
-        min-width: 86px;
-        height: 100px;
-    }
-
-    .VialCard {
-        width: 78px;
-        height: 104px;
-    }
-
-    .VialArt {
-        width: 68px;
-        height: 88px;
-    }
+    .TopLauncher { gap: 16px; }
+    .IconHudBtn { height: 38px; min-width: 38px; font-size: 16px; }
+    .BottomControls { gap: 6px; }
+    .ActiveIndicator { max-width: calc(100vw - 200px); }
+    .ShelfCard { min-width: 86px; height: 100px; }
+    .VialCard { width: 78px; height: 104px; }
+    .VialArt { width: 68px; height: 88px; }
 }
 
 @media (max-height: 480px) and (orientation: landscape) {
-    .DrawerBody {
-        padding-top: calc(52px + var(--SafeTop));
-    }
-
-    .ShelfCard {
-        height: 86px;
-    }
-
-    .ShelfCard img {
-        width: 48px;
-        height: 48px;
-    }
-
-    .VialCard {
-        height: 90px;
-    }
-
-    .VialArt {
-        height: 74px;
-    }
-
-    .ContextMenu {
-        max-height: 80dvh;
-    }
-
-    .ZoomWrap {
-        flex-direction: row;
-        bottom: calc(66px + var(--SafeBottom));
-    }
+    .DrawerBody { padding-top: calc(52px + var(--SafeTop)); }
+    .ShelfCard { height: 86px; }
+    .ShelfCard img { width: 48px; height: 48px; }
+    .VialCard { height: 90px; }
+    .VialArt { height: 74px; }
+    .ContextMenu { max-height: 80dvh; }
+    .ZoomWrap { flex-direction: row; bottom: calc(66px + var(--SafeBottom)); }
 }

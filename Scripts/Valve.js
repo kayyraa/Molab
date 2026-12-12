@@ -169,8 +169,7 @@ function MakeValvePanel(Vessel) {
     Root.addEventListener("wheel", Event => {
         Event.preventDefault()
         Event.stopPropagation()
-        const Next = Math.max(0, Math.min(1, Vessel.Valve - Math.sign(Event.deltaY) * 0.01))
-        Vessel.Valve = Next
+        Vessel.Valve = Math.max(0, Math.min(1, Vessel.Valve - Math.sign(Event.deltaY) * 0.01))
     }, { passive: false })
 
     DropBtn.addEventListener("pointerdown", Event => {
@@ -200,10 +199,10 @@ function UpdateValvePanel(Renderer, Vessel, Panel) {
         return
     }
     Panel.Root.style.display = "flex"
-    const W = Panel.Root.offsetWidth
-    const H = Panel.Root.offsetHeight
-    const X = Math.max(8, Math.min(window.innerWidth - W - 8, Anchor.X + 14))
-    const Y = Math.max(8, Math.min(window.innerHeight - H - 8, Anchor.Y - H * 0.5))
+    const Width = Panel.Root.offsetWidth
+    const Height = Panel.Root.offsetHeight
+    const X = Math.max(8, Math.min(window.innerWidth - Width - 8, Anchor.X + 14))
+    const Y = Math.max(8, Math.min(window.innerHeight - Height - 8, Anchor.Y - Height * 0.5))
     Panel.Root.style.transform = `translate(${X}px, ${Y}px)`
     Panel.Knob.style.top = `${(1 - Vessel.Valve) * ValveTravel}px`
     Panel.Knob.classList.toggle("Open", Vessel.Valve > 0.02)

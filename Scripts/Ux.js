@@ -403,12 +403,15 @@ function RenderShelf() {
                     ToggleDrawer(false)
                     return
                 }
-                globalThis.ActiveChemical = Chem
-                globalThis.InteractionMode = "Pour"
-                globalThis.ActiveTool = "Hand"
-                globalThis.TubeStartVessel = null
-                globalThis.UpdateActiveIndicator()
-                RenderShelf()
+            globalThis.ActiveChemical = Chem
+            globalThis.InteractionMode = "Pour"
+            globalThis.ActiveTool = "Hand"
+            globalThis.TubeStartVessel = null
+            globalThis.UpdateActiveIndicator()
+            RenderShelf()
+            if (globalThis.LabAi && !globalThis.LabAi.GetCachedReactions(Chem.Key)) {
+                globalThis.LabAi.GetChemicalReactions(Chem).Catch(() => {})
+            }
             })
             ShelfRail.append(Card)
         })

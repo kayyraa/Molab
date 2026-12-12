@@ -3,7 +3,7 @@ globalThis.Physics = class Physics {
     static #ProfileCache = new WeakMap()
     static #WallHalf = 0.03
     static #ProfileSteps = 14
-    static #PourHold = 1.0
+    static #PourHold = 0.5
     static #PourMaxTilt = 2.6
     static #DropMl = 0.05
 
@@ -287,13 +287,29 @@ globalThis.Physics = class Physics {
         }
 
         if (Item.IsSeparatory) {
-            const Ring = FindRing(0.5)
-            if (Ring) {
-                const SeatY = Ring.Eq.Position[1] + Ring.Eq.EffectiveSupportHeight - Item.RingSeat * Item.EffectiveScaleY
-                return { X: Ring.Eq.Position[0], Z: Ring.Eq.Position[2], SupportY: Math.max(0, SeatY), Support: Ring.Eq, VesselHost: null }
-            }
-            return { X, Z, SupportY: 0, Support: null, VesselHost: null }
+const Ring = FindRing(0.5)
+        if (Ring) {
+            const SeatY = Ring.Eq.Position[1] + Ring.Eq.EffectiveSupportHeight - Item.RingSeat * Item.EffectiveScaleY
+            return { X: Ring.Eq.Position[0], Z: Ring.Eq.Position[2], SupportY: Math.max(0, SeatY), Support: Ring.Eq, VesselHost: null }
         }
+        return { X, Z, SupportY: 0, Support: null, VesselHost: null }
+    }
+
+    if (!Item.IsFunnel && !Item.IsSeparatory) {
+        for (const Eq of this.Equipment) {
+            if (Eq.Kind !== "Stand") continue
+            const D = Math.hypot(X - Eq.Position[0], Z - Eq.Position[2])
+            if (D < Eq.EffectiveRadius + 0.35) {
+                return {
+                    X: Eq.Position[0],
+                    Z: Eq.Position[2],
+                    SupportY: Eq.Position[1] + Eq.EffectiveBaseSupportHeight,
+                    Support: Eq,
+                    VesselHost: null
+                }
+            }
+        }
+    }
 
         if (Item.IsFunnel) {
             let BestHost = null
@@ -392,6 +408,20 @@ globalThis.Physics = class Physics {
         return T * T * (3 - 2 * T)
     }
 
+    #PourAngle(V) {
+        const Total = V.TotalVolume
+        if (Total <= 0.05) return V.TotalGasVolume > 0.05 ? 1.3 : 0
+        let Found = Physics.#PourMaxTilt
+        for (let T = 0.15; T <= Physics.#PourMaxTilt; T += 0.08) {
+            if (Total - this.#RetainedVolume(V, T) > 0.5) {
+                Found = T + 0.1
+                break
+            }
+        }
+        if (V.Liquids.length === 0 && V.Solids.length > 0) Found += 0.65
+        return Math.min(Physics.#PourMaxTilt, Found)
+    }
+
     #PoseSource(Session, Dt) {
         const V = Session.Source
         const T = Session.Target
@@ -414,7 +444,7 @@ globalThis.Physics = class Physics {
         V.Position[0] += (GoalX - V.Position[0]) * Lerp
         V.Position[1] += (GoalY - V.Position[1]) * Lerp
         V.Position[2] += (AnchorZ - V.Position[2]) * Lerp
-        V.TargetTilt = Dir * Session.Level * Physics.#PourMaxTilt
+        V.TargetTilt = Dir * (Session.Level > 0.001 ? this.#PourAngle(V) : 0)
         Session.UiX = AnchorX - Dir * (Math.max(V.EffectiveBaseRadius, V.EffectiveTopRadius) * 2 + 0.75)
         Session.UiY = T.Position[1] + Math.max(0.6, T.EffectiveHeight * 0.75)
         Session.UiZ = AnchorZ
@@ -485,14 +515,18 @@ globalThis.Physics = class Physics {
                 const TargetInf = V.BalloonVolume <= 0.4 ? 0 : Math.pow(Math.min(2.2, V.BalloonVolume / 160), 0.42)
                 V.BalloonInflation += (TargetInf - V.BalloonInflation) * Math.min(1, Dt * 6.0)
 
-                let AvgDensity = 1.2
-                if (V.TotalGasVolume > 0.2) {
-                    let MassSum = 0
-                    for (const G of V.Gases) MassSum += G.Density * G.Volume
-                    AvgDensity = MassSum / V.TotalGasVolume
-                }
-                const DroopTarget = AvgDensity > 1.6 ? Math.min(0.28, (AvgDensity - 1.3) * 0.08) : 0
-                V.BalloonDroop += (DroopTarget - V.BalloonDroop) * Math.min(1, Dt * 4.0)
+let AvgDensity = 1.2
+            if (V.TotalGasVolume > 0.2) {
+                let MassSum = 0
+                for (const G of V.Gases) MassSum += G.Density * G.Volume
+                AvgDensity = MassSum / V.TotalGasVolume
+            }
+            const DroopTarget = AvgDensity < 0.95
+                ? -0.34 * Math.min(1.0, V.BalloonInflation)
+                : AvgDensity > 1.3
+                    ? Math.min(0.32, (AvgDensity - 1.3) * 0.10)
+                    : 0
+            V.BalloonDroop += (DroopTarget - V.BalloonDroop) * Math.min(1, Dt * 4.0)
 
                 const BSpring = 26
                 const BDamp = 4.2
@@ -1584,7 +1618,7 @@ globalThis.Physics = class Physics {
 
         const Dir = Session.Dir
         const Theta = Math.max(0, Source.Tilt * Dir)
-        if (Theta < 0.03 || Session.Age < 0.35) return
+        if (Theta < 0.03 || Session.Age < 0.35 || Session.Level < 0.01) return
 
         const EffH = Source.EffectiveHeight
         const Pivot = EffH * 0.45
@@ -1608,7 +1642,7 @@ globalThis.Physics = class Physics {
             const Top = Layout.LiquidLayers[Layout.LiquidLayers.length - 1].Liquid
             const Excess = Source.TotalVolume - this.#RetainedVolume(Source, Theta)
             if (Excess > 0.04 && Room > 0.02) {
-                const Want = Math.min(Dt * Math.min(55, Math.max(1.2, Excess / 0.45)), Excess, Top.Volume, Room)
+                const Want = Math.min(Dt * Session.Level * 40, Excess, Top.Volume, Room)
                 R = Top.R
                 G = Top.G
                 B = Top.B
@@ -1623,7 +1657,7 @@ globalThis.Physics = class Physics {
             const BetaP = Math.max(0, (Source.PowderBeta ?? 0) * Dir)
             const Excess = Source.TotalSolidVolume - this.#RetainedVolume(Source, BetaP)
             if (Excess > 0.04 && Room > 0.02) {
-                const Want = Math.min(Dt * Math.min(30, Math.max(0.8, Excess / 0.5)), Excess, Top.Volume, Room)
+                const Want = Math.min(Dt * Session.Level * 25, Excess, Top.Volume, Room)
                 R = Top.R
                 G = Top.G
                 B = Top.B
@@ -1646,7 +1680,7 @@ globalThis.Physics = class Physics {
 
         if (Amt <= 0.001 && Source.Gases.length > 0 && Theta > 0.9) {
             const Top = Source.Gases[Source.Gases.length - 1]
-            const Want = Math.min(Top.Volume, 40 * Dt * Math.min(1, (Theta - 0.9) / 0.5))
+            const Want = Math.min(Top.Volume, 40 * Dt * Session.Level * Math.min(1, (Theta - 0.9) / 0.5))
             const Added = this.Chemistry.AddGas(Dest, Top.Kind, Want)
             if (Added > 0) {
                 Top.Volume -= Added

@@ -120,7 +120,7 @@ const PourBoxHint = MakePourElement("div", "PourBoxHint", PourBox)
 PourBoxHint.textContent = "Release to pour"
 
 const PourSlider = MakePourElement("div", "PourSlider")
-PourSlider.title = "Drag up to tilt and pour. Arrow keys and the mouse wheel give fine control."
+PourSlider.title = "Drag up to pour faster. Arrow keys and the mouse wheel give fine control."
 const PourTrack = MakePourElement("div", "PourTrack", PourSlider)
 const PourKnob = MakePourElement("div", "PourKnob", PourSlider)
 PourKnob.innerHTML = `<svg viewBox="0 0 24 24" fill="none"><path d="M5 15 L12 8 L19 15" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
@@ -277,7 +277,7 @@ function UpdatePourBubble(Renderer, Session) {
         PourBubble.style.display = "none"
         return
     }
-    const Text = `${Session.Poured.toFixed(1)} mL`
+    const Text = `${Session.Poured.toFixed(1)} mL  ${Session.Flow.toFixed(1)} mL/s`
     if (Text !== PourState.BubbleText) {
         PourState.BubbleText = Text
         PourBubble.textContent = Text

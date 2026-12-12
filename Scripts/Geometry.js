@@ -221,19 +221,20 @@ function BuildCorkMesh(Segments = 28) {
     return new Float32Array(Out)
 }
 
-function BuildBalloonMesh(Segments = 40, Rings = 28) {
+function BuildBalloonMesh(Segments = 44, Rings = 32) {
     const Out = []
     const Profile = [
-        { R: 1.12, Y: -0.11 },
-        { R: 1.18, Y: -0.09 },
-        { R: 1.02, Y: -0.075 },
+        { R: 1.14, Y: -0.08 },
+        { R: 1.24, Y: -0.05 },
+        { R: 1.08, Y: -0.03 },
         { R: 1.00, Y: 0.035 },
-        { R: 0.54, Y: 0.048 }
+        { R: 0.56, Y: 0.048 }
     ]
     for (let K = 0; K <= Rings; K++) {
         const U = K / Rings
         const Y = 0.055 + U * 0.945
-        const R = (0.34 * (1 - U) + 1.02 * Math.sin(Math.pow(U, 0.72) * Math.PI)) * (1 - Math.pow(U, 12))
+        const Bulb = Math.sin(Math.pow(U, 0.68) * Math.PI)
+        const R = (0.36 * (1 - U) + 1.08 * Bulb) * (1 - Math.pow(U, 14))
         Profile.push({ R: Math.max(0, R), Y })
     }
     Lathe(Out, Profile, Segments)

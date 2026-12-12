@@ -288,7 +288,7 @@ globalThis.Renderer = class Renderer {
         this.GhostBottleMesh = this.Api.UploadStaticVao(BuildGlassShellMesh(DummyBottle, 56))
         DummyBottle.Destroy()
 
-        const LiqData = BuildUnitCylinderMesh(72, 36)
+        const LiqData = BuildUnitCylinderMesh(128, 64)
         this.LiquidVao = Gl.createVertexArray()
         this.LiquidVertCount = LiqData.length / 7
         Gl.bindVertexArray(this.LiquidVao)
@@ -1403,7 +1403,7 @@ globalThis.Renderer = class Renderer {
                     Roughness: Layer.Roughness,
                     Metallic: Layer.Metallic,
                     Emissive: Layer.Emissive,
-                    GrainScale: 1.0 / (1.0 + (Layer.GrainSize ?? 0) * 2.8),
+                    GrainScale: 4.0 / (1.0 + (Layer.GrainSize ?? 0) * 2.8),
                     LightCount: this.LightCount,
                     LightPosRad: this.LightPosRad,
                     LightColor: this.LightColor
