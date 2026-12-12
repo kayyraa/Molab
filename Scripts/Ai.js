@@ -1,21 +1,20 @@
-const Prefix = "gsk"
-const Suffix = "lRKO0O63qhkPaB5ksZ4bWGdyb3FYV4G7v3EWjqRWu5z2Unrb2wAi"
-const Key = `${Prefix}_${Suffix}`
+const Prefix = "AQ"
+const Suffix = "Ab8RN6I9Yq1qcjkK7kz3VZyC9LbhA6WRfgJb1t6BVrcYPYq7-w"
+const ApiKey = `${Prefix}.${Suffix}`
 
 globalThis.Ai = class Ai {
-    Endpoint = "https://api.groq.com/openai/v1/chat/completions"
+    EndpointBase = "https://generativelanguage.googleapis.com/v1beta/models"
     FastModels = [
-        "llama-3.3-70b-versatile",
-        "llama-3.1-8b-instant",
-        "openai/gpt-oss-120b",
-        "openai/gpt-oss-20b",
-        "qwen/qwen3.8-27b"
+        "gemini-4-hydrogen",
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-4-neon"
     ]
     ReportModels = [
-        "llama-3.3-70b-versatile",
-        "openai/gpt-oss-120b",
-        "llama-3.1-8b-instant",
-        "qwen/qwen3.8-27b"
+        "gemini-4-carbon",
+        "gemini-4-neon",
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash"
     ]
     ReactionStorageKey = "MolabAiReactionsV3"
     SvgStorageKey = "MolabSvgDrawingsV1"
@@ -219,28 +218,41 @@ globalThis.Ai = class Ai {
         return null
     }
 
+    #ExtractGeminiText(Data) {
+        const Parts = Data?.candidates?.[0]?.content?.parts
+        if (!Array.isArray(Parts)) return ""
+        return Parts.map(P => (typeof P?.text === "string" ? P.text : "")).join("")
+    }
+
     async RequestJson(Models, SystemPrompt, UserPrompt, MaxTokens = 2048, Temp = 0.25) {
         let LastError = null
         for (const ModelId of Models) {
             const Controller = typeof AbortController !== "undefined" ? new AbortController() : null
             const Timer = Controller ? setTimeout(() => Controller.abort(), 24000) : null
             try {
+                const Url = `${this.EndpointBase}/${encodeURIComponent(ModelId)}:generateContent`
                 const Body = {
-                    model: ModelId,
-                    messages: [
-                        { role: "system", content: SystemPrompt },
-                        { role: "user", content: UserPrompt }
+                    systemInstruction: {
+                        parts: [{ text: SystemPrompt }]
+                    },
+                    contents: [
+                        {
+                            role: "user",
+                            parts: [{ text: UserPrompt }]
+                        }
                     ],
-                    temperature: Temp,
-                    max_completion_tokens: MaxTokens,
-                    response_format: { type: "json_object" }
+                    generationConfig: {
+                        temperature: Temp,
+                        maxOutputTokens: MaxTokens,
+                        responseMimeType: "application/json"
+                    }
                 }
 
-                const Response = await fetch(this.Endpoint, {
+                const Response = await fetch(Url, {
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json",
-                        Authorization: `Bearer ${Key}`
+                        "x-goog-api-key": ApiKey
                     },
                     body: JSON.stringify(Body),
                     signal: Controller?.signal
@@ -254,7 +266,7 @@ globalThis.Ai = class Ai {
                 }
 
                 const Data = await Response.json()
-                const Content = Data?.choices?.[0]?.message?.content
+                const Content = this.#ExtractGeminiText(Data)
                 const Parsed = this.#ExtractJson(Content)
                 if (Parsed && typeof Parsed === "object") {
                     return { Data: Parsed, Model: ModelId }
