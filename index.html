@@ -13,6 +13,7 @@
         <script type="module" src="Scripts/Object.js"></script>
         <script type="module" src="Scripts/Chemistry.js"></script>
         <script type="module" src="Scripts/Reactions.js"></script>
+        <script type="module" src="Scripts/ParticleKinds.js"></script>
         <script type="module" src="Scripts/Particle.js"></script>
         <script type="module" src="Scripts/Physics.js"></script>
         <script type="module" src="Scripts/Gl.js"></script>
@@ -21,7 +22,10 @@
         <script type="module" src="Scripts/Renderer.js"></script>
         <script type="module" src="Scripts/Pour.js"></script>
         <script type="module" src="Scripts/Valve.js"></script>
+        <script type="module" src="Scripts/Firestore.js"></script>
+        <script type="module" src="Scripts/Account.js"></script>
         <script type="module" src="Scripts/Global.d.js"></script>
+        <script type="module" src="Scripts/Projects.js"></script>
         <title>Molab</title>
     </head>
     <body>
@@ -91,6 +95,53 @@
             <div class="ReactionHistory"></div>
         </div>
         <button class="ActiveIndicator" type="button" title="Click to reset to Move tool"></button>
+<button class="ProjectsBtn" type="button" title="Projects">
+            <svg class="ProjGlyph" viewBox="0 0 24 24" fill="none"><path d="M3.5 7.5c0-1.1.9-2 2-2h4l2 2.2h7c1.1 0 2 .9 2 2V17c0 1.1-.9 2-2 2h-13c-1.1 0-2-.9-2-2V7.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="ProjectsModal">
+            <div class="ProjCard">
+                <div class="AccHead">
+                    <span class="AccTitle">Projects</span>
+                    <button class="AccClose ProjClose" type="button">&times;</button>
+                </div>
+                <div class="ProjSave">
+                    <input class="AccInput ProjNameInput" type="text" placeholder="Project name" maxlength="40" spellcheck="false">
+                    <button class="AccSubmit ProjSaveBtn" type="button">Save new</button>
+                </div>
+                <div class="ProjMsg"></div>
+                <div class="ProjList"></div>
+            </div>
+        </div>
+<button class="AccountBtn" type="button" title="Account">
+            <span class="AccAvatar">
+                <svg class="AccGlyph" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="9" r="4" stroke="currentColor" stroke-width="2"/><path d="M4.5 20c1.2-4 4-5.5 7.5-5.5s6.3 1.5 7.5 5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                <span class="AccLetter"></span>
+            </span>
+        </button>
+        <div class="AccountModal">
+            <div class="AccCard">
+                <div class="AccHead">
+                    <span class="AccTitle">Account</span>
+                    <button class="AccClose" type="button">&times;</button>
+                </div>
+                <div class="AccGuest">
+                    <div class="AccTabs">
+                        <button class="AccTab Active" data-tab="login" type="button">Log in</button>
+                        <button class="AccTab" data-tab="signup" type="button">Sign up</button>
+                    </div>
+                    <input class="AccInput AccName" type="text" placeholder="Username" maxlength="20" autocomplete="username" spellcheck="false">
+                    <input class="AccInput AccPass" type="password" placeholder="Password" autocomplete="current-password">
+                    <div class="AccError"></div>
+                    <button class="AccSubmit" type="button">Log in</button>
+                </div>
+                <div class="AccUser">
+                    <div class="AccBig"><span class="AccLetter"></span></div>
+                    <div class="AccUserName"></div>
+                    <div class="AccStat"></div>
+                    <button class="AccLogout" type="button">Log out</button>
+                </div>
+            </div>
+        </div>
         <div class="Popover"></div>
         <div class="ContextMenu"></div>
         <div class="SettingsModal">
@@ -123,6 +174,16 @@
                             <button class="AirBtn Active" data-air="Normal" type="button">Air</button>
                             <button class="AirBtn" data-air="Oxygen" type="button">O&#8322;</button>
                             <button class="AirBtn" data-air="Nitrogen" type="button">N&#8322;</button>
+                            <button class="AirBtn" data-air="Carbon" type="button">CO&#8322;</button>
+                        </div>
+                    </div>
+                    <div class="AirBar"></div>
+                    <div class="AirSliders"></div>
+                    <div class="SettingRow">
+                        <span>Humidity</span>
+                        <div class="SettingCtrl">
+                            <input class="HumidityRange" type="range" min="0" max="100" step="1" value="40">
+                            <strong class="HumidityVal">40%</strong>
                         </div>
                     </div>
                     <div class="SettingRow">
