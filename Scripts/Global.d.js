@@ -84,7 +84,12 @@ ShelfRail.addEventListener("wheel", Event => {
 const AppRenderer = new globalThis.Renderer(Canvas)
 const AppPhysics = new globalThis.Physics()
 AppRenderer.Physics = AppPhysics
+globalThis.AppPhysics = AppPhysics
 AppRenderer.Start()
+
+globalThis.RefreshShelf = () => {
+    try { RenderShelf() } catch (E) {}
+}
 
 globalThis.OnRendererReady = () => {
     try { RenderShelf() } catch (E) {}
@@ -181,6 +186,7 @@ function SpawnDefaultBench() {
 }
 
 SpawnDefaultBench()
+globalThis.LabAi?.StartBackgroundPreload(["Water", "Hcl", "NitricAcid", "GoldMetal", "H2so4", "NaohSolid", "CopperMetal", "Magnesium"])
 
 let CurrentDrawer = null
 let CurrentChemCategory = "Solid"
@@ -346,6 +352,11 @@ function RenderPopoverContent() {
     const TabReact = document.createElement("button")
     TabReact.className = "PopTab" + (PopCurrentTab === "Reactions" ? " Active" : "")
     TabReact.textContent = ReactCount > 0 ? `Reactions ${ReactCount}` : "Reactions"
+    if (PopLoadingReactions && ReactCount === 0) {
+        const TabDot = document.createElement("span")
+        TabDot.className = "TabSpin"
+        TabReact.append(TabDot)
+    }
     TabReact.addEventListener("click", () => {
         PopCurrentTab = "Reactions"
         RenderPopoverContent()
@@ -436,8 +447,8 @@ function RenderPopoverContent() {
         List.className = "PopReactionsList"
         if (Entries.length === 0 && PopLoadingReactions) {
             const LoadingCard = document.createElement("div")
-            LoadingCard.className = "PopLoading"
-            LoadingCard.textContent = "Analyzing stoichiometric reactions..."
+            LoadingCard.className = "PopLoader"
+            LoadingCard.innerHTML = `<div class="Spinner"></div><div class="PopSkeleton"></div><div class="PopSkeleton Short"></div><div class="PopSkeleton"></div>`
             List.append(LoadingCard)
         } else if (Entries.length === 0) {
             const EmptyCard = document.createElement("div")
@@ -639,6 +650,14 @@ function RenderShelf() {
             })
 
             Card.append(Info, Img, FormulaEl)
+            if (Chem.Library && Chem.OwnerSeed != null && globalThis.LabCloud) {
+                const Badge = document.createElement("span")
+                Badge.className = "AuthorBadge"
+                Badge.title = `Invented by ${Chem.Owner || "unknown"}`
+                const BadgeUrl = globalThis.LabCloud.AvatarFromSeed(Chem.OwnerSeed)
+                if (BadgeUrl) Badge.style.backgroundImage = `url("${BadgeUrl}")`
+                Card.append(Badge)
+            }
             Card.addEventListener("click", () => {
                 HidePopover()
                 if (Chem.State === "Particle" && SolidSpawnMode === "Object") {
@@ -808,7 +827,7 @@ function GenerateLabReport() {
       <h2 class="DocTitle">Laboratory Experiment &amp; Reaction Report</h2>
       <div class="DocMetaGrid">
         <div><strong>Date:</strong> ${NowDate} (${NowTime})</div>
-        <div><strong>Atmosphere:</strong> ${AppPhysics.AirComposition} Air</div>
+        <div><strong>Atmosphere:</strong> ${AppPhysics.AirComposition}</div>
         <div><strong>Ambient Temperature:</strong> ${AppPhysics.AmbientTemperature}&deg;C</div>
         <div><strong>Pressure:</strong> 1.00 atm</div>
       </div>
@@ -1056,13 +1075,89 @@ SpeedButtons.forEach(Btn => {
     })
 })
 
+const AirGases = [
+    { Key: "O2", Label: "O₂", Color: "#ef4444" },
+    { Key: "N2", Label: "N₂", Color: "#3b82f6" },
+    { Key: "CO2", Label: "CO₂", Color: "#64748b" },
+    { Key: "Ar", Label: "Ar", Color: "#a855f7" }
+]
+
+const AirPresets = {
+    Normal: { O2: 20.9, N2: 78.1, CO2: 0, Ar: 1 },
+    Oxygen: { O2: 100, N2: 0, CO2: 0, Ar: 0 },
+    Nitrogen: { O2: 0, N2: 100, CO2: 0, Ar: 0 },
+    Carbon: { O2: 0, N2: 0, CO2: 100, Ar: 0 }
+}
+
+const AirBar = document.querySelector(".AirBar")
+const AirSliders = document.querySelector(".AirSliders")
+const HumidityRange = document.querySelector(".HumidityRange")
+const HumidityVal = document.querySelector(".HumidityVal")
+const AirInputs = {}
+const AirVals = {}
+
+function SyncAirUi() {
+    const Mix = AppPhysics.AirMix
+    AirBar.innerHTML = AirGases.map(G => `<div class="AirSeg" style="width: ${Mix[G.Key]}%; background: ${G.Color}">${Mix[G.Key] >= 8 ? G.Label : ""}</div>`).join("")
+    for (const G of AirGases) {
+        AirInputs[G.Key].value = Mix[G.Key]
+        AirVals[G.Key].textContent = `${Mix[G.Key].toFixed(1)}%`
+    }
+}
+
+function SetAirGas(Key, Value) {
+    const Mix = { ...AppPhysics.AirMix }
+    const NewValue = Math.max(0, Math.min(100, Value))
+    const Others = AirGases.filter(G => G.Key !== Key)
+    const Rest = 100 - NewValue
+    let Sum = 0
+    for (const G of Others) Sum += Mix[G.Key]
+    for (const G of Others) Mix[G.Key] = Sum > 0.0001 ? (Mix[G.Key] / Sum) * Rest : Rest / Others.length
+    Mix[Key] = NewValue
+    AppPhysics.SetAir(Mix, AppPhysics.Humidity)
+    AirButtons.forEach(B => B.classList.remove("Active"))
+    SyncAirUi()
+}
+
+for (const G of AirGases) {
+    const Row = document.createElement("div")
+    Row.className = "AirSliderRow"
+    const Lab = document.createElement("label")
+    const Dot = document.createElement("span")
+    Dot.className = "AirDot"
+    Dot.style.background = G.Color
+    Lab.append(Dot, document.createTextNode(G.Label))
+    const Input = document.createElement("input")
+    Input.type = "range"
+    Input.min = "0"
+    Input.max = "100"
+    Input.step = "0.1"
+    Input.addEventListener("input", () => SetAirGas(G.Key, Number(Input.value)))
+    const Val = document.createElement("strong")
+    Row.append(Lab, Input, Val)
+    AirSliders.append(Row)
+    AirInputs[G.Key] = Input
+    AirVals[G.Key] = Val
+}
+
 AirButtons.forEach(Btn => {
     Btn.addEventListener("click", () => {
         AirButtons.forEach(B => B.classList.remove("Active"))
         Btn.classList.add("Active")
-        AppPhysics.AirComposition = Btn.dataset.air
+        AppPhysics.SetAir(AirPresets[Btn.dataset.air], AppPhysics.Humidity)
+        SyncAirUi()
     })
 })
+
+HumidityRange.addEventListener("input", () => {
+    const Val = Number(HumidityRange.value)
+    AppPhysics.SetAir(AppPhysics.AirMix, Val)
+    HumidityVal.textContent = `${Val}%`
+})
+
+SyncAirUi()
+
+globalThis.SyncAirUi = SyncAirUi
 
 ExplosionsToggle.addEventListener("click", () => {
     AppPhysics.ExplosionsEnabled = !AppPhysics.ExplosionsEnabled
@@ -1171,6 +1266,14 @@ function OpenContextMenu(Target) {
         Target.Label = LabelInput.value
     })
     ContextMenu.append(LabelInput)
+
+    if (Target.ClassName === "Vessel") {
+        const SolBox = document.createElement("div")
+        SolBox.className = "SolutionBox"
+        ContextMenu.append(SolBox)
+        SolutionHtml = ""
+        RefreshSolutionBox()
+    }
 
     if (Target.ClassName === "SolidObject") {
         const ShapeActions = document.createElement("div")
@@ -1336,6 +1439,46 @@ function PositionContextMenu(Target) {
     const Top = Math.max(56, Math.min(window.innerHeight - 320, Pt.Y - 40))
     ContextMenu.style.left = `${Left}px`
     ContextMenu.style.top = `${Top}px`
+}
+
+let SolutionHtml = ""
+let LastSolutionRefresh = 0
+
+function RefreshSolutionBox() {
+    const Box = ContextMenu.querySelector(".SolutionBox")
+    if (!Box || !MenuTarget || MenuTarget.ClassName !== "Vessel") return
+    const Info = AppPhysics.Chemistry.GetDissolvedSummary(MenuTarget)
+    if (!Info || (!Info.Compounds.length && !Info.Free.length)) {
+        SolutionHtml = ""
+        Box.innerHTML = ""
+        Box.style.display = "none"
+        return
+    }
+    Box.style.display = "flex"
+    let Html = `<div class="SolTitle">Dissolved in the liquid</div>`
+    {
+        Html += `<div class="SolSub">${Info.Volume.toFixed(1)} mL of solution</div>`
+        for (const C of Info.Compounds) {
+            const Full = C.Percent >= 98
+            Html += `
+              <div class="SolItem">
+                <div class="SolRow"><span>${C.Name}</span><strong>${C.Grams.toFixed(1)} g</strong></div>
+                <div class="SolBar"><div class="SolFill${Full ? " Full" : ""}" style="width:${C.Percent.toFixed(0)}%"></div></div>
+                <div class="SolNote">${Full ? "Saturated, any extra settles out" : `${C.Percent.toFixed(0)}% of the most this liquid can hold`}</div>
+                <div class="SolChips">${C.Ions.map(I => `<span class="SolChip">${I}</span>`).join('<span class="SolPlus">+</span>')}</div>
+              </div>`
+        }
+        if (Info.Free.length) {
+            Html += `<div class="SolItem"><div class="SolRow"><span>Other free ions</span></div><div class="SolChips">${Info.Free.map(I => `<span class="SolChip">${I}</span>`).join("")}</div></div>`
+        }
+        if (Info.Settled.length) {
+            Html += `<div class="SolItem"><div class="SolRow"><span>Not dissolved (settled)</span></div>${Info.Settled.map(S => `<div class="SolNote">${S.Name}: ${S.Grams.toFixed(1)} g</div>`).join("")}</div>`
+        }
+    }
+    if (Html !== SolutionHtml) {
+        SolutionHtml = Html
+        Box.innerHTML = Html
+    }
 }
 
 function HideContextMenu() {
@@ -2164,6 +2307,10 @@ function Frame(Now) {
     AppRenderer.CamTarget[2] += (CamTargetPos[2] - AppRenderer.CamTarget[2]) * Smooth
 
     if (MenuTarget && !IsSmallScreen()) PositionContextMenu(MenuTarget)
+    if (MenuTarget && Now - LastSolutionRefresh > 250) {
+        LastSolutionRefresh = Now
+        RefreshSolutionBox()
+    }
 
     const HoverHit = AppRenderer.HitTestVessel(PointerX, PointerY)
     const HoverSolid = AppRenderer.HitTestSolidObject(PointerX, PointerY)

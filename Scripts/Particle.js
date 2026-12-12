@@ -8,6 +8,9 @@ globalThis.ParticleSystem = class ParticleSystem {
         this.PourDrops = []
         this.Flames = []
         this.Flashes = []
+        this.Shards = []
+        this.Foam = []
+        this.Piles = []
         this.TmpModel = new Float32Array(16)
         this.LayoutCache = new Map()
         this.ShapeCache = new Map()
@@ -185,6 +188,151 @@ globalThis.ParticleSystem = class ParticleSystem {
         this.PourDrops.length = 0
         this.Flames.length = 0
         this.Flashes.length = 0
+        this.Shards.length = 0
+        this.Foam.length = 0
+        this.Piles.length = 0
+    }
+
+    EmitSolidSpill(Vessel, Color, Overflow) {
+        const Want = Overflow * 0.9
+        let Count = Math.floor(Want)
+        if (Math.random() < Want - Count) Count++
+        Count = Math.min(Count, 24)
+        const Rim = Vessel.RadiusAt(1) * Vessel.EffectiveScaleX
+        const Top = Vessel.Position[1] + Vessel.EffectiveHeight
+        for (let I = 0; I < Count; I++) {
+            if (this.Piles.length >= 700) break
+            const Ang = Math.random() * Math.PI * 2
+            const Ca = Math.cos(Ang)
+            const Sa = Math.sin(Ang)
+            const Out = 0.25 + Math.random() * 0.75
+            const Life = 6 + Math.random() * 5
+            const Shade = 0.88 + Math.random() * 0.2
+            this.Piles.push({
+                X: Vessel.Position[0] + Ca * (Rim + 0.02),
+                Y: Top + Math.random() * 0.04,
+                Z: Vessel.Position[2] + Sa * (Rim + 0.02),
+                Vx: Ca * Out,
+                Vy: 0.3 + Math.random() * 0.9,
+                Vz: Sa * Out,
+                Size: 0.028 + Math.random() * 0.03,
+                MeshKind: "Grain",
+                Variant: globalThis.ParticleKinds.RandomVariant("Grain"),
+                R: Math.min(1, Color[0] * Shade),
+                G: Math.min(1, Color[1] * Shade),
+                B: Math.min(1, Color[2] * Shade),
+                Phase: Math.random(),
+                Life,
+                MaxLife: Life,
+                Grounded: false
+            })
+        }
+    }
+
+    EmitSpill(Vessel, Color, Count) {
+        const Rim = Vessel.RadiusAt(1) * Vessel.EffectiveScaleX
+        const Top = Vessel.Position[1] + Vessel.EffectiveHeight
+        for (let I = 0; I < Count; I++) {
+            const Ang = Math.random() * Math.PI * 2
+            const Ca = Math.cos(Ang)
+            const Sa = Math.sin(Ang)
+            const Out = 0.25 + Math.random() * 0.5
+            this.EmitPourDrop(
+                Vessel.Position[0] + Ca * (Rim + 0.03),
+                Top,
+                Vessel.Position[2] + Sa * (Rim + 0.03),
+                Ca * Out,
+                0.4 + Math.random() * 0.6,
+                Sa * Out,
+                Color,
+                false
+            )
+        }
+    }
+
+    EmitFoam(Vessel, Count, Color) {
+        const Sx = Vessel.EffectiveScaleX
+        const Rim = Math.max(0.03, Vessel.RadiusAt(1) * Sx * 0.9)
+        const Top = Vessel.Position[1] + Vessel.EffectiveHeight
+        const SizeScale = Math.max(0.7, Math.min(1.6, Rim / 0.3))
+        const Tinted = [0.55 + Color[0] * 0.45, 0.55 + Color[1] * 0.45, 0.55 + Color[2] * 0.45]
+        for (let I = 0; I < Count; I++) {
+            if (this.Foam.length >= 520) break
+            const Ang = Math.random() * Math.PI * 2
+            const Rad = Math.sqrt(Math.random()) * Rim
+            const Ca = Math.cos(Ang)
+            const Sa = Math.sin(Ang)
+            const Spread = 0.05 + Math.random() * 0.25
+            const Life = 8 + Math.random() * 8
+            this.Foam.push({
+                X: Vessel.Position[0] + Ca * Rad,
+                Y: Top + Math.random() * 0.04,
+                Z: Vessel.Position[2] + Sa * Rad,
+                Vx: Ca * Spread,
+                Vy: 1.4 + Math.random() * 2.2,
+                Vz: Sa * Spread,
+                Radius: (0.06 + Math.random() * 0.06) * SizeScale,
+                R: Tinted[0],
+                G: Tinted[1],
+                B: Tinted[2],
+                Tint: Math.random(),
+                Life,
+                MaxLife: Life,
+                Grounded: false
+            })
+        }
+    }
+
+EmitGlassShatter(Vessel) {
+        const Sx = Vessel.EffectiveScaleX
+        const Height = Vessel.EffectiveHeight
+        const Count = Math.round(Math.min(180, 70 + Vessel.EffectiveCapacity * 0.3))
+        const Contents = []
+        for (const L of Vessel.Liquids) {
+            Contents.push({ Color: [L.R, L.G, L.B], Volume: L.Volume, IsSolid: false })
+        }
+        for (const S of Vessel.Solids) {
+            Contents.push({ Color: [S.R, S.G, S.B], Volume: S.Volume, IsSolid: true })
+        }
+        for (let I = 0; I < Count; I++) {
+            if (this.Shards.length > 450) break
+            const OnFloor = Math.random() < 0.18
+            const T = OnFloor ? 0.02 : Math.random()
+            const R = Vessel.RadiusAt(T) * Sx
+            const Ang = Math.random() * Math.PI * 2
+            const Rad = OnFloor ? Math.sqrt(Math.random()) * R : R
+            const Ca = Math.cos(Ang)
+            const Sa = Math.sin(Ang)
+            const Out = 0.8 + Math.random() * 3.5
+            const Life = 4.0 + Math.random() * 3.5
+            let ContentPayload = null
+            if (Contents.length > 0 && Math.random() < 0.65) {
+                const Pick = Contents[Math.floor(Math.random() * Contents.length)]
+                ContentPayload = { Color: Pick.Color, IsSolid: Pick.IsSolid }
+            }
+            this.Shards.push({
+                X: Vessel.Position[0] + Ca * Rad,
+                Y: Vessel.Position[1] + T * Height,
+                Z: Vessel.Position[2] + Sa * Rad,
+                Vx: Ca * Out + (Math.random() - 0.5) * 1.2,
+                Vy: (OnFloor ? 0.6 : 1.2) + Math.random() * 3.2,
+                Vz: Sa * Out + (Math.random() - 0.5) * 1.2,
+                Size: (0.025 + Math.pow(Math.random(), 2.2) * 0.08) * Math.max(0.7, Math.min(Sx, 1.4)),
+                Aspect: 0.5 + Math.random() * 1.1,
+                Taper: 0.25 + Math.random() * 0.5,
+                Tint: Math.random(),
+                Tilt: Math.random() * Math.PI * 2,
+                TiltV: (Math.random() - 0.5) * 22,
+                Spin: Math.random() * Math.PI * 2,
+                SpinV: (Math.random() - 0.5) * 22,
+                Yaw: Math.random() * Math.PI * 2,
+                YawV: (Math.random() - 0.5) * 14,
+                Life,
+                MaxLife: Life,
+                Grounded: false,
+                ContentPayload
+            })
+        }
     }
 
     EmitBubble(VesselId, X, Y, Z, Color = [0.95, 0.98, 1.0], Scale = 1.0) {
@@ -445,14 +593,17 @@ globalThis.ParticleSystem = class ParticleSystem {
         const Life = 0.78 + this.#HashSeed(Shape.Seed * 101) * 0.68
         this.PourDrops.push({
             X, Y, Z, Vx, Vy, Vz,
-            Radius: IsSolid ? 0.028 + this.#HashSeed(Shape.Seed * 103) * 0.026 : 0.023 + this.#HashSeed(Shape.Seed * 107) * 0.022,
+            Radius: IsSolid ? 0.034 + this.#HashSeed(Shape.Seed * 103) * 0.030 : 0.023 + this.#HashSeed(Shape.Seed * 107) * 0.022,
             Life,
             MaxLife: Life,
             Color,
             Soft: Shape.SoftBias,
             Heat: 0,
-            Mode: IsSolid ? 1 : 0,
+            Mode: 0,
             IsSolid,
+            MeshKind: IsSolid ? "Grain" : null,
+            Variant: IsSolid ? globalThis.ParticleKinds.RandomVariant("Grain") : 0,
+            Phase: Math.random(),
             Shape
         })
     }
@@ -791,6 +942,138 @@ globalThis.ParticleSystem = class ParticleSystem {
             if (F.Life <= 0) this.Flames.splice(I, 1)
         }
 
+        for (let I = this.Foam.length - 1; I >= 0; I--) {
+            const F = this.Foam[I]
+            F.Life -= Dt
+            if (F.Life <= 0) {
+                this.Foam.splice(I, 1)
+                continue
+            }
+            if (F.Grounded) {
+                F.X += F.Vx * Dt
+                F.Z += F.Vz * Dt
+                const Damp = Math.max(0, 1 - 6 * Dt)
+                F.Vx *= Damp
+                F.Vz *= Damp
+                continue
+            }
+            F.Vy -= 4.2 * Dt
+            const Drag = Math.max(0, 1 - 1.1 * Dt)
+            F.Vx *= Drag
+            F.Vz *= Drag
+            F.X += F.Vx * Dt
+            F.Y += F.Vy * Dt
+            F.Z += F.Vz * Dt
+            for (const V of this.Physics.Vessels) {
+                if (V.IsDestroyed) continue
+                const Ly = F.Y - V.Position[1]
+                if (Ly < 0 || Ly > V.EffectiveHeight) continue
+                const Lx = F.X - V.Position[0]
+                const Lz = F.Z - V.Position[2]
+                const Reach = this.#RadiusAtWorld(V, Ly) + F.Radius * 0.7
+                const H = Math.hypot(Lx, Lz)
+                if (H >= Reach) continue
+                const Nx = H > 1e-4 ? Lx / H : 1
+                const Nz = H > 1e-4 ? Lz / H : 0
+                F.X = V.Position[0] + Nx * Reach
+                F.Z = V.Position[2] + Nz * Reach
+                F.Vx = F.Vx * 0.4 + Nx * 0.35
+                F.Vz = F.Vz * 0.4 + Nz * 0.35
+                F.Vy *= Math.max(0, 1 - 3 * Dt)
+            }
+            const Rest = F.Radius * 0.6
+            if (F.Y < Rest) {
+                F.Y = Rest
+                F.Vx *= 0.35
+                F.Vz *= 0.35
+                F.Vy = 0
+                F.Grounded = true
+            }
+        }
+
+        for (let I = this.Piles.length - 1; I >= 0; I--) {
+            const P = this.Piles[I]
+            P.Life -= Dt
+            if (P.Life <= 0) {
+                this.Piles.splice(I, 1)
+                continue
+            }
+            const Rest = P.Size * 0.5
+            if (!P.Grounded) {
+                P.Vy -= 9.8 * Dt
+                P.Vx *= 1 - 0.4 * Dt
+                P.Vz *= 1 - 0.4 * Dt
+                P.X += P.Vx * Dt
+                P.Y += P.Vy * Dt
+                P.Z += P.Vz * Dt
+                if (P.Y < Rest) {
+                    P.Y = Rest
+                    if (P.Vy < -0.8) {
+                        P.Vy = -P.Vy * 0.2
+                        P.Vx *= 0.5
+                        P.Vz *= 0.5
+                    } else {
+                        P.Vy = 0
+                        P.Grounded = true
+                    }
+                }
+            } else {
+                const Drag = Math.max(0, 1 - 8 * Dt)
+                P.Vx *= Drag
+                P.Vz *= Drag
+                P.X += P.Vx * Dt
+                P.Z += P.Vz * Dt
+                P.Y = Rest
+            }
+        }
+
+        for (let I = this.Shards.length - 1; I >= 0; I--) {
+            const S = this.Shards[I]
+            S.Life -= Dt
+            if (S.Life <= 0) {
+                this.Shards.splice(I, 1)
+                continue
+            }
+            const Rest = S.Size * 0.07 + 0.012
+            if (!S.Grounded) {
+                S.Vy -= 9.8 * Dt
+                S.Vx *= 1 - 0.15 * Dt
+                S.Vz *= 1 - 0.15 * Dt
+                S.X += S.Vx * Dt
+                S.Y += S.Vy * Dt
+                S.Z += S.Vz * Dt
+                S.Tilt += S.TiltV * Dt
+                S.Spin += S.SpinV * Dt
+                S.Yaw += S.YawV * Dt
+                if (S.Y < Rest) {
+                    S.Y = Rest
+                    if (S.Vy < -0.9) {
+                        S.Vy = -S.Vy * 0.3
+                        S.Vx *= 0.6
+                        S.Vz *= 0.6
+                        S.TiltV *= 0.5
+                        S.SpinV *= 0.5
+                        S.YawV *= 0.6
+                    } else {
+                        S.Vy = 0
+                        S.Grounded = true
+                    }
+                }
+            } else {
+                const K = Math.min(1, Dt * 9)
+                const Drag = Math.max(0, 1 - 4 * Dt)
+                S.Vx *= Drag
+                S.Vz *= Drag
+                S.X += S.Vx * Dt
+                S.Z += S.Vz * Dt
+                S.Y = Rest
+                S.Tilt += (Math.round(S.Tilt / Math.PI) * Math.PI - S.Tilt) * K
+                S.Spin += (Math.round(S.Spin / Math.PI) * Math.PI - S.Spin) * K
+                S.YawV *= Math.max(0, 1 - 4 * Dt)
+                S.Yaw += S.YawV * Dt
+            }
+        }
+
         for (let I = this.Flashes.length - 1; I >= 0; I--) {
             const Fl = this.Flashes[I]
             Fl.Life -= Dt
@@ -1009,7 +1292,7 @@ globalThis.ParticleSystem = class ParticleSystem {
             Out[Base + 8] = ProcSoft
             Out[Base + 9] = Mode || 0
             Out[Base + 10] = Heat
-            Out[Base + 11] = 1 - LifeFrac
+            Out[Base + 11] = Mode === 6 ? (ActiveShape.PhaseA / 6.2831853) : 1 - LifeFrac
             Count++
         }
 
@@ -1076,11 +1359,124 @@ globalThis.ParticleSystem = class ParticleSystem {
         }
 
         for (const D of this.PourDrops) {
+            if (D.MeshKind) continue
             const Life = Math.max(0, D.Life / (D.MaxLife || 1))
             const Speed = Math.hypot(D.Vx, D.Vy, D.Vz)
             Push(D.X, D.Y, D.Z, D.Radius * (0.75 + 0.35 * Life), D.Color[0], D.Color[1], D.Color[2], D.Soft ?? 0.5, 0, Life, D.Mode || 0, D.Shape, Speed)
         }
+        for (const F of this.Foam) {
+            if (Count >= Max) break
+            const Frac = Math.max(0, F.Life / F.MaxLife)
+            let Shrink = Frac < 0.3 ? Frac / 0.3 : 1
+            Shrink = Shrink * Shrink * (3 - 2 * Shrink)
+            const Grow = Math.min(1, (F.MaxLife - F.Life) / 0.3)
+            const Size = F.Radius * Shrink * (0.35 + 0.65 * Grow) * (F.Grounded ? 1.3 : 1)
+            if (Size < 0.0005) continue
+            const Base = Count * 12
+            Out[Base] = F.X
+            Out[Base + 1] = F.Y
+            Out[Base + 2] = F.Z
+            Out[Base + 3] = Size
+            Out[Base + 4] = F.R
+            Out[Base + 5] = F.G
+            Out[Base + 6] = F.B
+            Out[Base + 7] = Math.min(1, Shrink * 1.5)
+            Out[Base + 8] = 0.5
+            Out[Base + 9] = 5
+            Out[Base + 10] = F.Tint
+            Out[Base + 11] = F.Tint
+            Count++
+        }
+
+        for (const P of this.Piles) {
+            if (P.MeshKind) continue
+            if (Count >= Max) break
+            const Frac = Math.max(0, P.Life / P.MaxLife)
+            let Shrink = Frac < 0.35 ? Frac / 0.35 : 1
+            Shrink = Shrink * Shrink * (3 - 2 * Shrink)
+            const Size = P.Size * Shrink
+            if (Size < 0.0005) continue
+            const Base = Count * 12
+            Out[Base] = P.X
+            Out[Base + 1] = P.Y
+            Out[Base + 2] = P.Z
+            Out[Base + 3] = Size
+            Out[Base + 4] = P.R
+            Out[Base + 5] = P.G
+            Out[Base + 6] = P.B
+            Out[Base + 7] = 1
+            Out[Base + 8] = 0.2
+            Out[Base + 9] = 6
+            Out[Base + 10] = 0
+            Out[Base + 11] = P.Phase
+            Count++
+        }
+
+        for (const S of this.Shards) {
+            if (Count >= Max) break
+            const Frac = Math.max(0, S.Life / S.MaxLife)
+            let Shrink = Frac < 0.35 ? Frac / 0.35 : 1
+            Shrink = Shrink * Shrink * (3 - 2 * Shrink)
+            const Size = S.Size * Shrink
+            if (Size < 0.0005) continue
+            const Base = Count * 12
+            Out[Base] = S.X
+            Out[Base + 1] = S.Y
+            Out[Base + 2] = S.Z
+            Out[Base + 3] = Size
+            Out[Base + 4] = S.Aspect
+            Out[Base + 5] = S.Taper
+            Out[Base + 6] = S.Tint
+            Out[Base + 7] = Math.min(1, Shrink * 1.4)
+            Out[Base + 8] = S.Tilt
+            Out[Base + 9] = 4
+            Out[Base + 10] = S.Spin
+            Out[Base + 11] = (((S.Yaw / (Math.PI * 2)) % 1) + 1) % 1
+            Count++
+        }
         return Count
+    }
+
+    CollectMeshes(Groups) {
+        for (const G of Groups.values()) G.Count = 0
+        const Add = (Kind, Variant, X, Y, Z, Rad, Col, Tumble, Phase) => {
+            const Key = `${Kind}#${Variant}`
+            let Group = Groups.get(Key)
+            if (!Group) {
+                Group = { Kind, Variant, Data: new Float32Array(12 * 768), Count: 0 }
+                Groups.set(Key, Group)
+            }
+            if (Group.Count >= 768) return
+            const B = Group.Count * 12
+            const D = Group.Data
+            D[B] = X
+            D[B + 1] = Y
+            D[B + 2] = Z
+            D[B + 3] = Rad
+            D[B + 4] = Col[0]
+            D[B + 5] = Col[1]
+            D[B + 6] = Col[2]
+            D[B + 7] = 1
+            D[B + 8] = Tumble
+            D[B + 9] = 0
+            D[B + 10] = 0
+            D[B + 11] = Phase
+            Group.Count++
+        }
+        for (const D of this.PourDrops) {
+            if (!D.MeshKind) continue
+            const Life = Math.max(0, D.Life / (D.MaxLife || 1))
+            Add(D.MeshKind, D.Variant, D.X, D.Y, D.Z, D.Radius * (0.75 + 0.35 * Life), D.Color, (D.MaxLife - D.Life) * 6, D.Phase ?? 0)
+        }
+        for (const P of this.Piles) {
+            if (!P.MeshKind) continue
+            const Frac = Math.max(0, P.Life / P.MaxLife)
+            let Shrink = Frac < 0.35 ? Frac / 0.35 : 1
+            Shrink = Shrink * Shrink * (3 - 2 * Shrink)
+            const Size = P.Size * Shrink
+            if (Size < 0.0005) continue
+            Add(P.MeshKind, P.Variant, P.X, P.Y, P.Z, Size, [P.R, P.G, P.B], 0, P.Phase)
+        }
     }
 
     CollectAo(AoData, AoTint, Start, MaxSlots = 24) {

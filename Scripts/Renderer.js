@@ -120,13 +120,15 @@ globalThis.Renderer = class Renderer {
     LightPosRad = new Float32Array(16)
     LightColor = new Float32Array(16)
     LightCount = 0
-    EffectData = new Float32Array(640 * 12)
+    EffectData = new Float32Array(960 * 12)
     BubbleInstData = new Float32Array(256 * 12)
     RippleVecs = new Float32Array(24)
     VesselMeshCache = new Map()
     EquipmentMeshCache = new Map()
     SolidMeshCache = new Map()
     ConnectorMeshCache = new Map()
+    ParticleMeshCache = new Map()
+    MeshGroups = new Map()
     GradTextures = new Map()
     FormulaTextures = new Map()
     Uniforms = new WeakMap()
@@ -178,7 +180,7 @@ globalThis.Renderer = class Renderer {
             fetch("Assets/Shaders/Post.glsl").then(R => R.text())
         ])
         const Inject = (Src, Pass) => Src.replace("\n", `\n#define ${Pass}Pass\n`)
-        for (const Pass of ["Sky", "Floor", "Vessel", "Equipment", "Flame", "Cork", "Balloon", "SolidObj", "Liquid", "Powder", "Gas", "Effect", "Preview"]) {
+        for (const Pass of ["Sky", "Floor", "Vessel", "Equipment", "Flame", "Cork", "Balloon", "SolidObj", "Liquid", "Powder", "Gas", "Effect", "Mesh", "Preview"]) {
             this[`${Pass}Program`] = this.Api.Link(Inject(Vs, Pass), Inject(Fs, Pass))
         }
         if (this.Post) {
@@ -799,10 +801,69 @@ globalThis.Renderer = class Renderer {
         Gl.drawArraysInstanced(Gl.TRIANGLES, 0, this.EffectVertCount, Count)
     }
 
+    #GetParticleMesh(Kind, Variant) {
+        const Key = `${Kind}#${Variant}`
+        let Mesh = this.ParticleMeshCache.get(Key)
+        if (Mesh) return Mesh
+        const Data = globalThis.ParticleKinds.BuildMesh(Kind, Variant)
+        if (!Data) return null
+        const Gl = this.Gl
+        const Vao = Gl.createVertexArray()
+        Gl.bindVertexArray(Vao)
+        Gl.bindBuffer(Gl.ARRAY_BUFFER, Gl.createBuffer())
+        Gl.bufferData(Gl.ARRAY_BUFFER, Data, Gl.STATIC_DRAW)
+        Gl.enableVertexAttribArray(0)
+        Gl.vertexAttribPointer(0, 3, Gl.FLOAT, false, 36, 0)
+        Gl.enableVertexAttribArray(1)
+        Gl.vertexAttribPointer(1, 3, Gl.FLOAT, false, 36, 12)
+        Gl.enableVertexAttribArray(5)
+        Gl.vertexAttribPointer(5, 3, Gl.FLOAT, false, 36, 24)
+        const InstBuf = Gl.createBuffer()
+        Gl.bindBuffer(Gl.ARRAY_BUFFER, InstBuf)
+        Gl.bufferData(Gl.ARRAY_BUFFER, 12 * 768 * 4, Gl.DYNAMIC_DRAW)
+        for (let I = 0; I < 3; I++) {
+            Gl.enableVertexAttribArray(2 + I)
+            Gl.vertexAttribPointer(2 + I, 4, Gl.FLOAT, false, 48, I * 16)
+            Gl.vertexAttribDivisor(2 + I, 1)
+        }
+        Mesh = { Vao, InstBuf, Count: Data.length / 9 }
+        this.ParticleMeshCache.set(Key, Mesh)
+        return Mesh
+    }
+
+    #DrawMeshParticles() {
+        const Particles = this.Physics?.Particles
+        if (!Particles || !this.MeshProgram) return
+        Particles.CollectMeshes(this.MeshGroups)
+        const Gl = this.Gl
+        let Started = false
+        for (const Group of this.MeshGroups.values()) {
+            if (Group.Count <= 0) continue
+            const Mesh = this.#GetParticleMesh(Group.Kind, Group.Variant)
+            if (!Mesh) continue
+            if (!Started) {
+                Started = true
+                Gl.disable(Gl.CULL_FACE)
+                Gl.enable(Gl.BLEND)
+                Gl.blendFunc(Gl.SRC_ALPHA, Gl.ONE_MINUS_SRC_ALPHA)
+                Gl.useProgram(this.MeshProgram)
+                this.Api.Set(this.MeshProgram, { ViewProj: this.ViewProj, CameraPos: this.CamPos })
+            }
+            const Mat = globalThis.ParticleKinds.GetMaterial(Group.Kind)
+            Gl.depthMask(Mat.Alpha >= 1)
+            this.Api.Set(this.MeshProgram, { MatA: Mat.A, MatB: Mat.B })
+            Gl.bindVertexArray(Mesh.Vao)
+            Gl.bindBuffer(Gl.ARRAY_BUFFER, Mesh.InstBuf)
+            Gl.bufferSubData(Gl.ARRAY_BUFFER, 0, Group.Data, 0, Group.Count * 12)
+            Gl.drawArraysInstanced(Gl.TRIANGLES, 0, Mesh.Count, Group.Count)
+        }
+        if (Started) Gl.depthMask(true)
+    }
+
     #DrawEffects() {
         const P = this.Physics
         if (!P?.Particles) return
-        const Count = P.Particles.CollectForRender(this.EffectData, 640)
+        const Count = P.Particles.CollectForRender(this.EffectData, 960)
         this.#DrawInstancedEffects(this.EffectData, Count)
     }
 
@@ -1448,7 +1509,7 @@ globalThis.Renderer = class Renderer {
                 if (Cached) this.Api.DeleteVao(Cached.Mesh)
                 Cached = {
                     Key: MeshKey,
-                    Mesh: this.Api.UploadStaticVao(BuildBentTubeMesh(Ax, Ay - 0.05, Az, Bx, By - 0.05, Bz, ArchY, 0.034, 14))
+                    Mesh: this.Api.UploadStaticVao(BuildBentTubeMesh(Ax, Ay - 0.02, Az, Bx, By - 0.02, Bz, ArchY, 0.028, 16), 7)
                 }
                 this.ConnectorMeshCache.set(Conn.Id, Cached)
             }
@@ -1790,6 +1851,7 @@ globalThis.Renderer = class Renderer {
         }
 
         this.#DrawEffects()
+        this.#DrawMeshParticles()
         this.#DrawFillPreview()
 
         let BloomBoost = 0

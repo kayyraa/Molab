@@ -1,4 +1,4 @@
-globalThis.Object = class Object {
+globalThis.LabObject = class Object {
     static #Registry = new Map()
     static #Classes = new Map()
     static #NextId = 1
@@ -109,7 +109,7 @@ globalThis.Object = class Object {
     }
 }
 
-globalThis.Part = class Part extends globalThis.Object {
+globalThis.Part = class Part extends globalThis.LabObject {
     ClassName = "Part"
 
     constructor(Name = "Part") {
@@ -131,7 +131,7 @@ globalThis.Part = class Part extends globalThis.Object {
     }
 }
 
-globalThis.Camera = class Camera extends globalThis.Object {
+globalThis.Camera = class Camera extends globalThis.LabObject {
     ClassName = "Camera"
     Fov = Math.PI / 3
     Near = 0.1
@@ -185,7 +185,7 @@ globalThis.Camera = class Camera extends globalThis.Object {
     }
 }
 
-globalThis.Vessel = class Vessel extends globalThis.Object {
+globalThis.Vessel = class Vessel extends globalThis.LabObject {
     static #Luts = new Map()
 
     ClassName = "Vessel"
@@ -575,7 +575,7 @@ globalThis.Vessel = class Vessel extends globalThis.Object {
     }
 }
 
-globalThis.Apparatus = class Apparatus extends globalThis.Object {
+globalThis.Apparatus = class Apparatus extends globalThis.LabObject {
     ClassName = "Apparatus"
     Kind = "BunsenBurner"
     Category = "Heater"
@@ -648,7 +648,7 @@ globalThis.Apparatus = class Apparatus extends globalThis.Object {
     }
 }
 
-globalThis.SolidObject = class SolidObject extends globalThis.Object {
+globalThis.SolidObject = class SolidObject extends globalThis.LabObject {
     ClassName = "SolidObject"
     ChemicalKey = "Iron"
     Kind = 0
@@ -785,9 +785,19 @@ globalThis.SolidObject = class SolidObject extends globalThis.Object {
     }
 }
 
-globalThis.Object.Register("Part", globalThis.Part)
-globalThis.Object.Register("Camera", globalThis.Camera)
-globalThis.Object.Register("Vessel", globalThis.Vessel)
-globalThis.Object.Register("Apparatus", globalThis.Apparatus)
-globalThis.Object.Register("SolidObject", globalThis.SolidObject)
+for (const Key of Reflect.ownKeys(NativeObject)) {
+    if (Key === "prototype" || Key === "name" || Key === "length") continue
+    if (Reflect.getOwnPropertyDescriptor(globalThis.Object, Key)) continue
+    Reflect.defineProperty(globalThis.Object, Key, Reflect.getOwnPropertyDescriptor(NativeObject, Key))
+}
 
+Reflect.defineProperty(globalThis.Object, Symbol.hasInstance, {
+    value: Value => Value instanceof NativeObject,
+    configurable: true
+})
+
+globalThis.LabObject.Register("Part", globalThis.Part)
+globalThis.LabObject.Register("Camera", globalThis.Camera)
+globalThis.LabObject.Register("Vessel", globalThis.Vessel)
+globalThis.LabObject.Register("Apparatus", globalThis.Apparatus)
+globalThis.LabObject.Register("SolidObject", globalThis.SolidObject)

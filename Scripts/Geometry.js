@@ -355,52 +355,151 @@ function BuildEquipmentMesh(Kind) {
     return new Float32Array(Out)
 }
 
-function BuildBentTubeMesh(Ax, Ay, Az, Bx, By, Bz, ArchY, Radius = 0.034, Sides = 14) {
+function BuildBentTubeMesh(Ax, Ay, Az, Bx, By, Bz, ArchY, Radius = 0.028, Sides = 16) {
     const Out = []
-    const Samples = 32
-    const Mx = (Ax + Bx) * 0.5
-    const Mz = (Az + Bz) * 0.5
-    const Cy = ArchY * 2 - (Ay + By) * 0.5
-    const PointAt = T => {
-        const U = 1 - T
-        return [
-            U * U * Ax + 2 * U * T * Mx + T * T * Bx,
-            U * U * Ay + 2 * U * T * Cy + T * T * By,
-            U * U * Az + 2 * U * T * Mz + T * T * Bz
-        ]
+    const Mat = 3
+    const BendR = Math.max(Radius * 2.6, 0.075)
+    const TopY = Math.max(Math.max(Ay, By) + BendR + 0.22, ArchY)
+    const Dx = Bx - Ax
+    const Dz = Bz - Az
+    const Horiz = Math.hypot(Dx, Dz) || 1
+    const Ux = Dx / Horiz
+    const Uz = Dz / Horiz
+    const Path = []
+    const Add = (X, Y, Z) => {
+        const Prev = Path[Path.length - 1]
+        if (Prev && Math.hypot(X - Prev[0], Y - Prev[1], Z - Prev[2]) < 1e-5) return
+        Path.push([X, Y, Z])
     }
+    const ElbowSteps = 14
+    const StraightA = Math.max(0, TopY - Ay - BendR)
+    const StraightB = Math.max(0, TopY - By - BendR)
+    Add(Ax, Ay, Az)
+    if (StraightA > 1e-4) Add(Ax, Ay + StraightA, Az)
+    for (let K = 1; K <= ElbowSteps; K++) {
+        const Ang = (K / ElbowSteps) * Math.PI * 0.5
+        Add(
+            Ax + Ux * BendR * (1 - Math.cos(Ang)),
+            Ay + StraightA + BendR * Math.sin(Ang),
+            Az + Uz * BendR * (1 - Math.cos(Ang))
+        )
+    }
+    const MidEndX = Bx - Ux * BendR
+    const MidEndZ = Bz - Uz * BendR
+    if (Math.hypot(MidEndX - (Ax + Ux * BendR), MidEndZ - (Az + Uz * BendR)) > 1e-4) {
+        Add(MidEndX, TopY, MidEndZ)
+    }
+    for (let K = 1; K <= ElbowSteps; K++) {
+        const Ang = (K / ElbowSteps) * Math.PI * 0.5
+        Add(
+            Bx - Ux * BendR * Math.cos(Ang),
+            TopY - BendR * Math.sin(Ang),
+            Bz - Uz * BendR * Math.cos(Ang)
+        )
+    }
+    if (StraightB > 1e-4) Add(Bx, By + StraightB, Bz)
+    Add(Bx, By, Bz)
+
     const Rings = []
-    for (let K = 0; K <= Samples; K++) {
-        const T = K / Samples
-        const P = PointAt(T)
-        const Q = PointAt(Math.min(1, T + 0.01))
-        const R = PointAt(Math.max(0, T - 0.01))
-        let Tx = Q[0] - R[0], Ty = Q[1] - R[1], Tz = Q[2] - R[2]
+    let PrevN1 = null
+    for (let I = 0; I < Path.length; I++) {
+        const P = Path[I]
+        let Tx, Ty, Tz
+        if (I === 0) {
+            Tx = Path[1][0] - P[0]
+            Ty = Path[1][1] - P[1]
+            Tz = Path[1][2] - P[2]
+        } else if (I === Path.length - 1) {
+            Tx = P[0] - Path[I - 1][0]
+            Ty = P[1] - Path[I - 1][1]
+            Tz = P[2] - Path[I - 1][2]
+        } else {
+            Tx = Path[I + 1][0] - Path[I - 1][0]
+            Ty = Path[I + 1][1] - Path[I - 1][1]
+            Tz = Path[I + 1][2] - Path[I - 1][2]
+        }
         const Tl = Math.hypot(Tx, Ty, Tz) || 1
-        Tx /= Tl; Ty /= Tl; Tz /= Tl
-        const Ref = Math.abs(Ty) > 0.95 ? [0, 0, 1] : [0, 1, 0]
-        let N1 = [Ty * Ref[2] - Tz * Ref[1], Tz * Ref[0] - Tx * Ref[2], Tx * Ref[1] - Ty * Ref[0]]
-        const N1l = Math.hypot(...N1) || 1
-        N1 = N1.map(V => V / N1l)
-        const N2 = [N1[1] * Tz - N1[2] * Ty, N1[2] * Tx - N1[0] * Tz, N1[0] * Ty - N1[1] * Tx]
+        Tx /= Tl
+        Ty /= Tl
+        Tz /= Tl
+        let N1x, N1y, N1z
+        if (PrevN1) {
+            const Dot = PrevN1[0] * Tx + PrevN1[1] * Ty + PrevN1[2] * Tz
+            N1x = PrevN1[0] - Tx * Dot
+            N1y = PrevN1[1] - Ty * Dot
+            N1z = PrevN1[2] - Tz * Dot
+            let N1l = Math.hypot(N1x, N1y, N1z)
+            if (N1l < 1e-5) {
+                const Ref = Math.abs(Ty) > 0.92 ? [1, 0, 0] : [0, 1, 0]
+                N1x = Ref[1] * Tz - Ref[2] * Ty
+                N1y = Ref[2] * Tx - Ref[0] * Tz
+                N1z = Ref[0] * Ty - Ref[1] * Tx
+                N1l = Math.hypot(N1x, N1y, N1z) || 1
+            }
+            N1x /= N1l
+            N1y /= N1l
+            N1z /= N1l
+        } else {
+            const Ref = Math.abs(Ty) > 0.92 ? [1, 0, 0] : [0, 1, 0]
+            N1x = Ref[1] * Tz - Ref[2] * Ty
+            N1y = Ref[2] * Tx - Ref[0] * Tz
+            N1z = Ref[0] * Ty - Ref[1] * Tx
+            const N1l = Math.hypot(N1x, N1y, N1z) || 1
+            N1x /= N1l
+            N1y /= N1l
+            N1z /= N1l
+        }
+        PrevN1 = [N1x, N1y, N1z]
+        const N2x = Ty * N1z - Tz * N1y
+        const N2y = Tz * N1x - Tx * N1z
+        const N2z = Tx * N1y - Ty * N1x
         const Ring = []
         for (let S = 0; S <= Sides; S++) {
             const A = (S / Sides) * Math.PI * 2
-            const C = Math.cos(A), Sn = Math.sin(A)
-            const N = [N1[0] * C + N2[0] * Sn, N1[1] * C + N2[1] * Sn, N1[2] * C + N2[2] * Sn]
-            Ring.push({ P: [P[0] + N[0] * Radius, P[1] + N[1] * Radius, P[2] + N[2] * Radius], N })
+            const C = Math.cos(A)
+            const Sn = Math.sin(A)
+            const Nx = N1x * C + N2x * Sn
+            const Ny = N1y * C + N2y * Sn
+            const Nz = N1z * C + N2z * Sn
+            Ring.push({
+                P: [P[0] + Nx * Radius, P[1] + Ny * Radius, P[2] + Nz * Radius],
+                N: [Nx, Ny, Nz]
+            })
         }
         Rings.push(Ring)
     }
-    const Neg = N => [-N[0], -N[1], -N[2]]
-    for (let K = 0; K < Samples; K++) {
+
+    for (let K = 0; K < Rings.length - 1; K++) {
         for (let S = 0; S < Sides; S++) {
-            const V00 = Rings[K][S], V10 = Rings[K][S + 1], V01 = Rings[K + 1][S], V11 = Rings[K + 1][S + 1]
-            for (const Tri of [[V00, V10, V11], [V00, V11, V01]]) {
-                for (const V of Tri) PushVert(Out, V.P, V.N, null)
-                for (const V of [...Tri].reverse()) PushVert(Out, V.P, Neg(V.N), null)
+            const V00 = Rings[K][S]
+            const V10 = Rings[K][S + 1]
+            const V01 = Rings[K + 1][S]
+            const V11 = Rings[K + 1][S + 1]
+            PushVert(Out, V00.P, V00.N, Mat)
+            PushVert(Out, V10.P, V10.N, Mat)
+            PushVert(Out, V11.P, V11.N, Mat)
+            PushVert(Out, V00.P, V00.N, Mat)
+            PushVert(Out, V11.P, V11.N, Mat)
+            PushVert(Out, V01.P, V01.N, Mat)
+        }
+    }
+
+    if (Rings.length >= 2) {
+        const Cap = (Ring, Center, Normal) => {
+            for (let S = 0; S < Sides; S++) {
+                PushVert(Out, Center, Normal, Mat)
+                PushVert(Out, Ring[S].P, Normal, Mat)
+                PushVert(Out, Ring[S + 1].P, Normal, Mat)
             }
         }
+        const F = Path[0]
+        const L = Path[Path.length - 1]
+        let T0x = Path[1][0] - F[0], T0y = Path[1][1] - F[1], T0z = Path[1][2] - F[2]
+        let T1x = L[0] - Path[Path.length - 2][0], T1y = L[1] - Path[Path.length - 2][1], T1z = L[2] - Path[Path.length - 2][2]
+        const L0 = Math.hypot(T0x, T0y, T0z) || 1
+        const L1 = Math.hypot(T1x, T1y, T1z) || 1
+        Cap(Rings[0], F, [-T0x / L0, -T0y / L0, -T0z / L0])
+        Cap(Rings[Rings.length - 1], L, [T1x / L1, T1y / L1, T1z / L1])
     }
     return new Float32Array(Out)
 }
@@ -454,3 +553,4 @@ globalThis.BuildSolidSpecimenMesh = BuildSolidSpecimenMesh
 globalThis.BuildEquipmentMesh = BuildEquipmentMesh
 globalThis.BuildBentTubeMesh = BuildBentTubeMesh
 globalThis.BuildIcosphere = BuildIcosphere
+

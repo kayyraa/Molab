@@ -18,7 +18,7 @@ globalThis.Ai = class Ai {
         "gemini-3.8-flash",
         "gemini-4-neon"
     ]
-    ReactionStorageKey = "MolabAiReactionsV3"
+    ReactionStorageKey = "MolabAiReactionsV4"
     SvgStorageKey = "MolabSvgDrawingsV1"
     ReactionCache = new Map()
     PendingReactions = new Map()
@@ -144,7 +144,7 @@ globalThis.Ai = class Ai {
                     Valid = false
                     break
                 }
-                CleanReactants.push({ Key: RKey, Amt: Math.max(0.1, Math.min(4, Number(R?.Amt) || 1)) })
+                CleanReactants.push({ Key: RKey, Amt: Math.max(0.1, Math.min(4, Number(R?.Amt) || 1)), Air: !!R?.Air && RKey === "O2" })
             }
             if (!Valid || CleanReactants.length === 0) continue
             const Sig = this.#RecipeSignature(CleanReactants)
@@ -213,6 +213,15 @@ globalThis.Ai = class Ai {
                 Fizz: Number(Sim.Fizz) || 0,
                 Flame: Number(Sim.Flame) || 0,
                 Blue: !!Sim.Blue,
+                Catalysts: Array.isArray(Sim.Catalysts)
+                    ? Sim.Catalysts.map(C => C?.Ion
+                        ? { Ion: String(C.Ion), Min: Math.max(0.05, Math.min(2, Number(C.Min) || 0.4)) }
+                        : ValidChems.has(String(C?.Key ?? ""))
+                            ? { Key: String(C.Key), Min: Math.max(0.05, Math.min(2, Number(C.Min) || 0.1)) }
+                            : null).filter(Boolean)
+                    : undefined,
+                Power: Number(Sim.Power) > 0 ? Math.min(2, Number(Sim.Power)) : undefined,
+                Smoke: Array.isArray(Sim.Smoke) && Sim.Smoke.length === 3 ? Sim.Smoke.map(V => Math.max(0, Math.min(1, Number(V) || 0.5))) : undefined,
                 IsAiGenerated: true
             }
             globalThis.Recipes.push(Built)
@@ -475,6 +484,7 @@ globalThis.Ai = class Ai {
         const SystemPrompt = [
             "Analytical chemistry engine for a lab sandbox.",
             "For each chemical Key, output 2 to 3 concise, balanced reactions using keys from Available Lab Catalog.",
+            "Optional Sim fields: Catalysts:[{\"Key\":\"...\" or \"Ion\":\"...\",\"Min\":0.4}] when a catalyst is required, Smoke:[R,G,B], Power:0.5-2 for explosive reactions, and Air:true on an O2 reactant that is supplied by open air.",
             "Keep Note brief (under 10 words). Set Sim.Precipitate: {\"Formula\":\"...\",\"Color\":[R,G,B]} when needed.",
             "Use Unicode subscripts (₂, ₃, ₄) and →, ↑, ↓.",
             "Return ONLY JSON: {\"Items\":{\"ChemKey\":[{\"Equation\":\"...\",\"Type\":\"...\",\"Note\":\"...\",\"Sim\":{\"Reactants\":[{\"Key\":\"...\",\"Amt\":1}],\"Products\":[{\"Key\":\"...\",\"Ratio\":1}],\"Precipitate\":null,\"Wet\":false,\"MinTemp\":0,\"Ignite\":false,\"Fizz\":0,\"Flame\":0,\"Heat\":2}}]}}"

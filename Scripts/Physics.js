@@ -20,7 +20,9 @@ globalThis.Physics = class Physics {
     PourCandidate = null
     Particles = null
     AmbientTemperature = 22
-    AirComposition = "Normal"
+    AirComposition = "O₂ 20.9%, N₂ 78.1%, Ar 1.0%, 40% humidity"
+    AirMix = { O2: 20.9, N2: 78.1, CO2: 0, Ar: 1 }
+    Humidity = 40
     ExplosionsEnabled = true
     TimeScale = 1.0
 
@@ -36,6 +38,15 @@ globalThis.Physics = class Physics {
     constructor() {
         this.Chemistry = new globalThis.Chemistry(this)
         this.Particles = new globalThis.ParticleSystem(this)
+    }
+
+    SetAir(Mix, Humidity = this.Humidity) {
+        this.AirMix = { O2: Mix.O2, N2: Mix.N2, CO2: Mix.CO2, Ar: Mix.Ar }
+        this.Humidity = Math.max(0, Math.min(100, Humidity))
+        const Parts = [["O₂", Mix.O2], ["N₂", Mix.N2], ["CO₂", Mix.CO2], ["Ar", Mix.Ar]]
+            .filter(Part => Part[1] >= 0.05)
+            .map(Part => `${Part[0]} ${Part[1].toFixed(1)}%`)
+        this.AirComposition = `${Parts.join(", ")}, ${Math.round(this.Humidity)}% humidity`
     }
 
     get Bubbles() { return this.Particles.Bubbles }
@@ -665,6 +676,7 @@ let AvgDensity = 1.2
             TargetCond = 0
         }
 
+        TargetCond = Math.min(1, TargetCond * (0.25 + this.Humidity / 60))
         const PrevCond = V.Condensation ?? 0
         const Rate = TargetCond > PrevCond ? 0.35 : 0.18
         V.Condensation = Math.max(0, Math.min(1, PrevCond + (TargetCond - PrevCond) * Math.min(1, Dt * Rate)))
@@ -1302,7 +1314,10 @@ let AvgDensity = 1.2
                 let Desired = Math.max(0, Others)
                 if (DipV) {
                     const DipLift = Math.min(DipV.Needed, Math.max(DipV.Needed - Drop, DipV.FloorNeeded))
-                    Desired = Math.max(DipLift, Others)
+                    const Shrink = Obj.IsElongated ? Math.max(0, (Obj.DipRefLength ?? Obj.EffectiveLength) - Obj.EffectiveLength) : 0
+                    Desired = Math.max(DipLift + Shrink, Others)
+                } else {
+                    Obj.DipRefLength = Obj.EffectiveLength
                 }
 
                 Obj.HoverLift += (Desired - Obj.HoverLift) * (1 - Math.exp(-14 * Dt))
