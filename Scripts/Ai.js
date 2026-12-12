@@ -5,16 +5,18 @@ const ApiKey = `${Prefix}.${Suffix}`
 globalThis.Ai = class Ai {
     EndpointBase = "https://generativelanguage.googleapis.com/v1beta/models"
     FastModels = [
+        "gemini-3.5-flash",
         "gemini-4-hydrogen",
         "gemini-3.5-flash-lite",
         "gemini-3.8-flash",
         "gemini-4-neon"
     ]
     ReportModels = [
-        "gemini-4-carbon",
-        "gemini-4-neon",
+        "gemini-3.5-flash",
         "gemini-4-hydrogen",
-        "gemini-3.8-flash"
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-4-neon"
     ]
     ReactionStorageKey = "MolabAiReactionsV3"
     SvgStorageKey = "MolabSvgDrawingsV1"
@@ -25,11 +27,77 @@ globalThis.Ai = class Ai {
     SvgDrawingCache = new Map()
     PendingSvg = new Map()
     RegisteredSignatures = new Set()
+    ModelCooldowns = new Map()
+    PendingBatchQueue = []
+    BatchTimer = null
+    BatchDebounceMs = 450
+    MaxBatchSize = 8
     PreloadRunning = false
+    PriorityQueueTail = Promise.resolve()
+    BackgroundQueueTail = Promise.resolve()
+    LastRequestTime = 0
+    MinRequestGapMs = 1350
 
     constructor() {
         this.#LoadReactionCache()
         this.#LoadSvgCache()
+    }
+
+    #EnqueueRequest(TaskFn, IsBackground = false) {
+        const RunTask = async () => {
+            if (IsBackground) {
+                await this.PriorityQueueTail
+            }
+            const Now = Date.now()
+            const Elapsed = Now - this.LastRequestTime
+            if (Elapsed < this.MinRequestGapMs) {
+                await new Promise(Resolve => setTimeout(Resolve, this.MinRequestGapMs - Elapsed))
+            }
+            this.LastRequestTime = Date.now()
+            return TaskFn()
+        }
+
+        if (IsBackground) {
+            const NextBg = this.BackgroundQueueTail.then(RunTask, RunTask)
+            this.BackgroundQueueTail = NextBg.catch(() => {})
+            return NextBg
+        }
+
+        const NextPriority = this.PriorityQueueTail.then(RunTask, RunTask)
+        this.PriorityQueueTail = NextPriority.catch(() => {})
+        return NextPriority
+    }
+
+    #IsModelCoolingDown(ModelId) {
+        const Until = this.ModelCooldowns.get(ModelId) ?? 0
+        if (Date.now() < Until) return true
+        if (Until > 0) this.ModelCooldowns.delete(ModelId)
+        return false
+    }
+
+    #SetModelCooldown(ModelId, DurationMs) {
+        const SafeMs = Math.max(5000, Math.min(120000, Number(DurationMs) || 20000))
+        this.ModelCooldowns.set(ModelId, Date.now() + SafeMs)
+    }
+
+    #ParseRetryAfterMs(Response) {
+        const HeaderVal = Response?.headers?.get?.("retry-after")
+        if (!HeaderVal) return 0
+        const Seconds = Number(HeaderVal)
+        if (!Number.isNaN(Seconds) && Seconds > 0) {
+            return Math.min(15000, Math.round(Seconds * 1000))
+        }
+        const TargetDate = Date.parse(HeaderVal)
+        if (!Number.isNaN(TargetDate)) {
+            return Math.max(0, Math.min(15000, TargetDate - Date.now()))
+        }
+        return 0
+    }
+
+    #ComputeBackoffMs(AttemptIndex, RetryAfterMs = 0) {
+        const BaseDelay = Math.min(8000, 1400 * Math.pow(2, AttemptIndex))
+        const Jitter = Math.floor(Math.random() * 500)
+        return Math.max(BaseDelay + Jitter, RetryAfterMs)
     }
 
     #ValidChemMap() {
@@ -224,11 +292,13 @@ globalThis.Ai = class Ai {
         return Parts.map(P => (typeof P?.text === "string" ? P.text : "")).join("")
     }
 
-    async RequestJson(Models, SystemPrompt, UserPrompt, MaxTokens = 2048, Temp = 0.25) {
-        let LastError = null
-        for (const ModelId of Models) {
+    async #SendSingleModelRequest(ModelId, SystemPrompt, UserPrompt, MaxTokens, Temp, MaxRetries = 1) {
+        let Attempt = 0
+        let LastErr = null
+
+        while (Attempt <= MaxRetries) {
             const Controller = typeof AbortController !== "undefined" ? new AbortController() : null
-            const Timer = Controller ? setTimeout(() => Controller.abort(), 24000) : null
+            const Timer = Controller ? setTimeout(() => Controller.abort(), 14000) : null
             try {
                 const Url = `${this.EndpointBase}/${encodeURIComponent(ModelId)}:generateContent`
                 const Body = {
@@ -260,23 +330,83 @@ globalThis.Ai = class Ai {
 
                 if (Timer) clearTimeout(Timer)
 
+                if (Response.status === 429) {
+                    const RetryAfterMs = this.#ParseRetryAfterMs(Response)
+                    const WaitMs = this.#ComputeBackoffMs(Attempt, RetryAfterMs)
+                    this.#SetModelCooldown(ModelId, Math.max(18000, WaitMs * 2))
+                    LastErr = new Error(`HTTP 429 for ${ModelId}`)
+                    if (Attempt < MaxRetries) {
+                        await new Promise(Resolve => setTimeout(Resolve, WaitMs))
+                        Attempt++
+                        continue
+                    }
+                    return { Ok: false, RateLimited: true, Error: LastErr }
+                }
+
+                if (Response.status >= 500 && Response.status < 600) {
+                    LastErr = new Error(`HTTP ${Response.status} for ${ModelId}`)
+                    if (Attempt < MaxRetries) {
+                        await new Promise(Resolve => setTimeout(Resolve, this.#ComputeBackoffMs(Attempt)))
+                        Attempt++
+                        continue
+                    }
+                    return { Ok: false, RateLimited: false, Error: LastErr }
+                }
+
                 if (!Response.ok) {
-                    LastError = new Error(`HTTP ${Response.status}`)
-                    continue
+                    return { Ok: false, RateLimited: false, Error: new Error(`HTTP ${Response.status}`) }
                 }
 
                 const Data = await Response.json()
                 const Content = this.#ExtractGeminiText(Data)
                 const Parsed = this.#ExtractJson(Content)
                 if (Parsed && typeof Parsed === "object") {
-                    return { Data: Parsed, Model: ModelId }
+                    return { Ok: true, Result: { Data: Parsed, Model: ModelId } }
                 }
+                return { Ok: false, RateLimited: false, Error: new Error("Invalid JSON payload") }
             } catch (Err) {
                 if (Timer) clearTimeout(Timer)
-                LastError = Err
+                LastErr = Err
+                if (Attempt < MaxRetries) {
+                    await new Promise(Resolve => setTimeout(Resolve, this.#ComputeBackoffMs(Attempt)))
+                    Attempt++
+                    continue
+                }
+                return { Ok: false, RateLimited: false, Error: LastErr }
             }
         }
-        throw LastError ?? new Error("Request failed")
+
+        return { Ok: false, RateLimited: false, Error: LastErr ?? new Error("Request failed") }
+    }
+
+    async RequestJson(Models, SystemPrompt, UserPrompt, MaxTokens = 1600, Temp = 0.25, IsBackground = false) {
+        return this.#EnqueueRequest(async () => {
+            let LastError = null
+            const OrderedModels = Array.isArray(Models) && Models.length > 0 ? Models : this.FastModels
+            const ActiveModels = OrderedModels.filter(M => !this.#IsModelCoolingDown(M))
+            const CandidateModels = ActiveModels.length > 0 ? ActiveModels : OrderedModels
+            const RetriesPerModel = IsBackground ? 0 : 1
+
+            for (const ModelId of CandidateModels) {
+                const Outcome = await this.#SendSingleModelRequest(
+                    ModelId,
+                    SystemPrompt,
+                    UserPrompt,
+                    MaxTokens,
+                    Temp,
+                    RetriesPerModel
+                )
+                if (Outcome.Ok) {
+                    return Outcome.Result
+                }
+                LastError = Outcome.Error
+                if (Outcome.RateLimited) {
+                    await new Promise(Resolve => setTimeout(Resolve, 1800))
+                }
+            }
+
+            throw LastError ?? new Error("Request failed")
+        }, IsBackground)
     }
 
     FormatFormulaString(Chem) {
@@ -328,12 +458,12 @@ globalThis.Ai = class Ai {
                 Note: String(Entry?.Note ?? Entry?.note ?? "").trim(),
                 Sim: Entry?.Sim ?? Entry?.sim ?? null
             })
-            if (CleanList.length >= 6) break
+            if (CleanList.length >= 4) break
         }
         return CleanList
     }
 
-    async FetchChemicalBatch(ChemList) {
+    async FetchChemicalBatch(ChemList, IsBackground = false) {
         const Targets = ChemList.filter(C => C && !this.ReactionCache.has(C.Key || C.Name))
         if (!Targets.length) return
 
@@ -343,24 +473,23 @@ globalThis.Ai = class Ai {
             .join("\n")
 
         const SystemPrompt = [
-            "You are a rigorous analytical chemistry engine for a desktop laboratory sandbox.",
-            "For EACH target chemical Key requested, generate 3 to 5 realistic, stoichiometrically balanced chemical reactions that can actually be conducted using reagents from the Available Lab Catalog.",
-            "Every reactant Key in Sim.Reactants MUST exactly match a Key from the Available Lab Catalog.",
-            "If a reaction produces a precipitate not in the catalog, set Sim.Precipitate: {\"Formula\":\"...\",\"Color\":[R,G,B]} using normalized RGB values 0..1.",
-            "If a reaction requires water as solvent, set Sim.Wet=true.",
-            "If a reaction requires heating, specify Sim.MinTemp in Celsius. If it requires direct flame or match ignition, set Sim.Ignite=true.",
-            "Use Unicode subscripts (₂, ₃, ₄) and reaction symbols (↑, ↓, →) in the Equation field.",
-            "Return ONLY valid JSON matching this schema: {\"Items\":{\"ChemKey\":[{\"Equation\":\"...\",\"Type\":\"...\",\"Note\":\"...\",\"Sim\":{\"Reactants\":[{\"Key\":\"...\",\"Amt\":1}],\"Products\":[{\"Key\":\"...\",\"Ratio\":1}],\"Precipitate\":null,\"Wet\":false,\"MinTemp\":0,\"Ignite\":false,\"Fizz\":0,\"Flame\":0,\"Heat\":2}}]}}"
+            "Analytical chemistry engine for a lab sandbox.",
+            "For each chemical Key, output 2 to 3 concise, balanced reactions using keys from Available Lab Catalog.",
+            "Keep Note brief (under 10 words). Set Sim.Precipitate: {\"Formula\":\"...\",\"Color\":[R,G,B]} when needed.",
+            "Use Unicode subscripts (₂, ₃, ₄) and →, ↑, ↓.",
+            "Return ONLY JSON: {\"Items\":{\"ChemKey\":[{\"Equation\":\"...\",\"Type\":\"...\",\"Note\":\"...\",\"Sim\":{\"Reactants\":[{\"Key\":\"...\",\"Amt\":1}],\"Products\":[{\"Key\":\"...\",\"Ratio\":1}],\"Precipitate\":null,\"Wet\":false,\"MinTemp\":0,\"Ignite\":false,\"Fizz\":0,\"Flame\":0,\"Heat\":2}}]}}"
         ].join(" ")
 
         const UserPrompt = [
-            `Available Lab Catalog: ${Catalog}`,
-            "Generate runnable example reactions for these target chemicals:",
+            `Catalog: ${Catalog}`,
+            "Targets:",
             TargetListStr
-        ].join("\n\n")
+        ].join("\n")
+
+        const TokenBudget = Math.min(2800, 900 + Targets.length * 320)
 
         try {
-            const { Data } = await this.RequestJson(this.FastModels, SystemPrompt, UserPrompt, 3800, 0.2)
+            const { Data } = await this.RequestJson(this.FastModels, SystemPrompt, UserPrompt, TokenBudget, 0.2, IsBackground)
             const Items = Data?.Items ?? Data?.items ?? {}
             let Changed = false
             for (const Chem of Targets) {
@@ -377,6 +506,59 @@ globalThis.Ai = class Ai {
         } catch {}
     }
 
+    #FlushDebouncedBatch() {
+        this.BatchTimer = null
+        const QueueItems = this.PendingBatchQueue.splice(0, this.PendingBatchQueue.length)
+        if (!QueueItems.length) return
+
+        const UniqueByKey = new Map()
+        for (const Item of QueueItems) {
+            const Key = Item.Chem.Key || Item.Chem.Name
+            if (!UniqueByKey.has(Key)) {
+                UniqueByKey.set(Key, { Chem: Item.Chem, Resolvers: [] })
+            }
+            UniqueByKey.get(Key).Resolvers.push(Item.Resolve)
+        }
+
+        const Grouped = [...UniqueByKey.values()]
+        const RunBatches = async () => {
+            for (let I = 0; I < Grouped.length; I += this.MaxBatchSize) {
+                const Chunk = Grouped.slice(I, I + this.MaxBatchSize)
+                const Chems = Chunk.map(G => G.Chem)
+                await this.FetchChemicalBatch(Chems, false)
+                for (const Entry of Chunk) {
+                    const Key = Entry.Chem.Key || Entry.Chem.Name
+                    const Result = this.ReactionCache.get(Key) ?? this.GetRecipeReactions(Entry.Chem)
+                    for (const ResolveFn of Entry.Resolvers) {
+                        ResolveFn(Result)
+                    }
+                }
+                if (I + this.MaxBatchSize < Grouped.length) {
+                    await new Promise(Resolve => setTimeout(Resolve, 1400))
+                }
+            }
+        }
+
+        RunBatches()
+    }
+
+    #QueueOnDemandChemical(Chem) {
+        return new Promise(Resolve => {
+            this.PendingBatchQueue.push({ Chem, Resolve })
+            if (this.PendingBatchQueue.length >= this.MaxBatchSize) {
+                if (this.BatchTimer) {
+                    clearTimeout(this.BatchTimer)
+                    this.BatchTimer = null
+                }
+                this.#FlushDebouncedBatch()
+                return
+            }
+            if (!this.BatchTimer) {
+                this.BatchTimer = setTimeout(() => this.#FlushDebouncedBatch(), this.BatchDebounceMs)
+            }
+        })
+    }
+
     async GetChemicalReactions(Chem, ForceRefresh = false) {
         if (!Chem) return []
         const CacheKey = Chem.Key || Chem.Name
@@ -389,9 +571,8 @@ globalThis.Ai = class Ai {
 
         const Work = (async () => {
             if (ForceRefresh) this.ReactionCache.delete(CacheKey)
-            await this.FetchChemicalBatch([Chem])
-            const Cached = this.ReactionCache.get(CacheKey)
-            if (Cached && Cached.length > 0) return Cached
+            const Result = await this.#QueueOnDemandChemical(Chem)
+            if (Array.isArray(Result) && Result.length > 0) return Result
             return this.GetRecipeReactions(Chem)
         })()
 
@@ -408,12 +589,12 @@ globalThis.Ai = class Ai {
         this.PreloadRunning = true
         try {
             const Missing = (ChemList ?? []).filter(C => C && !this.ReactionCache.has(C.Key || C.Name))
-            const BatchSize = 5
+            const BatchSize = 6
             for (let I = 0; I < Missing.length; I += BatchSize) {
                 const Slice = Missing.slice(I, I + BatchSize)
-                await this.FetchChemicalBatch(Slice)
+                await this.FetchChemicalBatch(Slice, true)
                 if (I + BatchSize < Missing.length) {
-                    await new Promise(Resolve => setTimeout(Resolve, 320))
+                    await new Promise(Resolve => setTimeout(Resolve, 2600))
                 }
             }
         } finally {
@@ -428,7 +609,9 @@ globalThis.Ai = class Ai {
             ...All.filter(C => PrioritySet.has(C.Key)),
             ...All.filter(C => !PrioritySet.has(C.Key))
         ]
-        this.PreloadChemicals(Ordered)
+        setTimeout(() => {
+            this.PreloadChemicals(Ordered)
+        }, 1200)
     }
 
     #GenerateProceduralSvg(AssetName, Category, Data) {
@@ -444,7 +627,6 @@ globalThis.Ai = class Ai {
             const IsLiquid = Data?.State === "Liquid"
             const IsGas = Data?.State === "Gas"
             const FillY = IsGas ? 16 : IsLiquid ? 26 : 28
-            const FillH = 54 - FillY
             const FormulaStr = this.FormatFormulaString(Data)
 
             const Inner = `
@@ -528,42 +710,7 @@ globalThis.Ai = class Ai {
         const Procedural = this.#GenerateProceduralSvg(AssetName, Category, Data)
         this.SvgDrawingCache.set(AssetName, Procedural)
         this.#SaveSvgCache()
-
-        if (this.PendingSvg.has(AssetName)) {
-            return this.PendingSvg.get(AssetName)
-        }
-
-        const Work = (async () => {
-            const SystemPrompt = [
-                "You are an SVG illustration generator for laboratory apparatus and chemistry reagents.",
-                "Return ONLY a clean, valid JSON object matching: {\"Svg\": \"<path d='...' fill='...' stroke='...' stroke-width='...'/>\"}",
-                "The path or elements must fit within a 64x64 viewBox (0 0 64 64) with white or light clean strokes.",
-                "Do NOT output markdown fences or explanatory text. Just valid JSON."
-            ].join(" ")
-
-            const UserPrompt = `Generate a modern, clean vector SVG icon for this lab item: Name="${AssetName}", Category="${Category}".`
-
-            try {
-                const { Data: JsonData } = await this.RequestJson(this.FastModels, SystemPrompt, UserPrompt, 800, 0.2)
-                const SvgBody = JsonData?.Svg ?? JsonData?.svg
-                if (typeof SvgBody === "string" && SvgBody.includes("<") && SvgBody.includes(">")) {
-                    const FullSvg = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
-                        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">${SvgBody}</svg>`
-                    )
-                    this.SvgDrawingCache.set(AssetName, FullSvg)
-                    this.#SaveSvgCache()
-                    return FullSvg
-                }
-            } catch {}
-            return Procedural
-        })()
-
-        this.PendingSvg.set(AssetName, Work)
-        try {
-            return await Work
-        } finally {
-            this.PendingSvg.delete(AssetName)
-        }
+        return Procedural
     }
 
     BuildSnapshotFingerprint(Snapshot) {
@@ -583,48 +730,69 @@ globalThis.Ai = class Ai {
         const SolidCount = Snapshot.SolidObjects?.length ?? 0
         return {
             Title: HasReactions
-                ? "Quantitative Benchtop Chemical Synthesis & Observation Report"
+                ? "Benchtop Chemical Synthesis & Observation Report"
                 : "Benchtop Apparatus & Reagent Baseline Inspection",
             Abstract: HasReactions
-                ? `This laboratory session documented ${Snapshot.History.length} distinct chemical transformation(s) across ${VesselCount} vessel(s) and ${SolidCount} solid specimen(s) under ${Snapshot.AirComposition} atmospheric conditions at ${Snapshot.AmbientTemp}°C ambient temperature.`
-                : `No active chemical transformations were recorded during this cycle. ${VesselCount} laboratory vessel(s) and ${SolidCount} solid specimen(s) are currently staged under ${Snapshot.AirComposition} air at ${Snapshot.AmbientTemp}°C.`,
+                ? `${Snapshot.History.length} reaction(s) across ${VesselCount} vessel(s) and ${SolidCount} solid(s) in ${Snapshot.AirComposition} at ${Snapshot.AmbientTemp}°C.`
+                : `No reactions recorded. ${VesselCount} vessel(s) and ${SolidCount} solid(s) in ${Snapshot.AirComposition} at ${Snapshot.AmbientTemp}°C.`,
             Observations: [
-                `Ambient laboratory environment maintained at ${Snapshot.AmbientTemp}°C under ${Snapshot.AirComposition} atmosphere (1.00 atm baseline).`,
-                ...(Snapshot.Vessels ?? []).slice(0, 4).map(V =>
-                    `${V.Name} at ${Math.round(V.Temp)}°C (${V.Pressure.toFixed(2)} atm, ${V.HasBalloon ? `balloon attached: ${Math.round(V.BalloonVolume)} mL` : V.Sealed ? "stopper-sealed" : "open vessel"}) containing ${V.Contents.length ? V.Contents.map(C => `${C.Formula} (${C.Amount.toFixed(1)} mL)`).join(", ") : "no reagents"}.`
+                `Ambient ${Snapshot.AmbientTemp}°C, ${Snapshot.AirComposition}, 1.00 atm.`,
+                ...(Snapshot.Vessels ?? []).slice(0, 3).map(V =>
+                    `${V.Name}: ${Math.round(V.Temp)}°C, ${V.Pressure.toFixed(2)} atm, ${V.Contents.length ? V.Contents.map(C => `${C.Formula} (${C.Amount.toFixed(1)} mL)`).join(", ") : "empty"}.`
                 )
             ],
-            ReactionAnalyses: (Snapshot.History ?? []).map(Eq => ({
+            ReactionAnalyses: (Snapshot.History ?? []).slice(0, 5).map(Eq => ({
                 Equation: Eq,
                 Type: "Observed Process",
-                Mechanism: "Recorded dynamically by the benchtop thermodynamic and stoichiometry solver.",
-                Thermodynamics: "Monitored in real time across vessel temperature and pressure states."
+                Mechanism: "Simulated benchtop reaction.",
+                Thermodynamics: "Tracked via temperature and pressure."
             })),
             SafetyNotes: [
-                "Wear splash-resistant chemical goggles and protective nitrile gloves when handling strong mineral acids, caustic bases, oxidizers, or alkali metals.",
-                "Avoid heating sealed glassware without adequate pressure relief or gas transfer lines to eliminate explosion hazard.",
-                "Ensure halogen vapors, nitrogen dioxide, and hydrogen sulfide evolutions are carried out under gas catchers or balloons."
+                "Use eye and hand protection with acids, bases, oxidizers, and reactive metals.",
+                "Avoid heating sealed vessels without pressure relief or gas capture."
             ],
             NextExperiments: [
                 {
-                    Title: "Acid-Metal Hydrogen Gas Capture",
-                    Reagents: "Zinc or Iron Rod + Hydrochloric Acid + Latex Balloon",
-                    ExpectedOutcome: "Hydrogen gas evolution inflates the attached balloon cleanly while corroding the submerged metal specimen."
+                    Title: "Hydrogen Gas Capture",
+                    Reagents: "Zinc or Iron + HCl + Balloon",
+                    ExpectedOutcome: "Gas evolution inflates balloon."
                 },
                 {
-                    Title: "Copper Displacement Plating",
-                    Reagents: "Iron Rod + Copper(II) Sulfate Solution",
-                    ExpectedOutcome: "Metallic copper plates directly onto the submerged iron rod while the solution shifts from blue to pale green."
-                },
-                {
-                    Title: "Ammonium Dichromate Decomposition",
-                    Reagents: "Ammonium Dichromate + Bunsen Burner",
-                    ExpectedOutcome: "Thermal decomposition above 175°C yielding dark green Cr₂O₃, nitrogen gas, and steam."
+                    Title: "Copper Displacement",
+                    Reagents: "Iron + CuSO₄",
+                    ExpectedOutcome: "Copper deposits on iron."
                 }
             ],
             Conclusion: HasReactions
-                ? "Experimental runs confirm expected stoichiometric product formation, phase transitions, and thermodynamic responses under simulated laboratory benchtop conditions."
-                : "Benchtop glassware and reagents are initialized and ready for experimental synthesis runs."
+                ? "Observed products and thermal shifts match expected benchtop behavior."
+                : "Apparatus staged and ready for reactions."
+        }
+    }
+
+    #CompactSnapshot(Snapshot) {
+        return {
+            AmbientTemp: Snapshot.AmbientTemp,
+            AirComposition: Snapshot.AirComposition,
+            History: (Snapshot.History ?? []).slice(0, 8),
+            Vessels: (Snapshot.Vessels ?? []).slice(0, 6).map(V => ({
+                Name: V.Name,
+                Temp: Math.round(Number(V.Temp) || 20),
+                Pressure: Number((Number(V.Pressure) || 1).toFixed(2)),
+                Sealed: !!V.Sealed,
+                HasBalloon: !!V.HasBalloon,
+                BalloonVolume: Math.round(Number(V.BalloonVolume) || 0),
+                Contents: (V.Contents ?? []).slice(0, 6).map(C => ({
+                    Formula: C.Formula,
+                    Amount: Number((Number(C.Amount) || 0).toFixed(1))
+                }))
+            })),
+            SolidObjects: (Snapshot.SolidObjects ?? []).slice(0, 6).map(S => ({
+                Name: S.Name,
+                Shape: S.Shape,
+                Temp: Math.round(Number(S.Temp) || 20),
+                MassGrams: Number((Number(S.MassGrams) || 0).toFixed(1)),
+                Submerged: !!S.Submerged
+            }))
         }
     }
 
@@ -639,51 +807,32 @@ globalThis.Ai = class Ai {
 
         const Work = (async () => {
             const SystemPrompt = [
-                "You are a university analytical chemist writing a concise, rigorous, publication-grade laboratory report analysis.",
-                "Analyze the actual experimental data provided from the benchtop laboratory session.",
-                "Provide detailed stoichiometric mechanisms, observed thermal and pressure dynamics, chemical kinetics, safety notes, and concrete follow-up experiments.",
-                "Use clean Unicode chemical formulas and subscripts (₂, ₃, ₄, ↑, ↓, →).",
-                "Return ONLY valid JSON matching this exact structure:",
-                "{",
-                "\"Title\": \"Specific scientific title for this session\",",
-                "\"Abstract\": \"2 to 3 sentence formal scientific summary\",",
-                "\"Observations\": [\"observation 1\", \"observation 2\"],",
-                "\"ReactionAnalyses\": [{\"Equation\": \"...\", \"Type\": \"...\", \"Mechanism\": \"...\", \"Thermodynamics\": \"...\"}],",
-                "\"SafetyNotes\": [\"safety note 1\", \"safety note 2\"],",
-                "\"NextExperiments\": [{\"Title\": \"...\", \"Reagents\": \"...\", \"ExpectedOutcome\": \"...\"}],",
-                "\"Conclusion\": \"2 sentence formal scientific conclusion\"",
-                "}"
+                "Concise chemistry lab report generator.",
+                "Keep every string short and direct (1 short sentence max per field).",
+                "At most 3 Observations, 5 ReactionAnalyses, 2 SafetyNotes, 2 NextExperiments.",
+                "Use Unicode subscripts (₂, ₃, ₄, ↑, ↓, →).",
+                "Return ONLY JSON: {\"Title\":\"...\",\"Abstract\":\"...\",\"Observations\":[\"...\",\"...\"],\"ReactionAnalyses\":[{\"Equation\":\"...\",\"Type\":\"...\",\"Mechanism\":\"...\",\"Thermodynamics\":\"...\"}],\"SafetyNotes\":[\"...\",\"...\"],\"NextExperiments\":[{\"Title\":\"...\",\"Reagents\":\"...\",\"ExpectedOutcome\":\"...\"}],\"Conclusion\":\"...\"}"
             ].join(" ")
 
-            const UserPrompt = JSON.stringify({
-                Environment: {
-                    AmbientTemperatureC: Snapshot.AmbientTemp,
-                    AirComposition: Snapshot.AirComposition,
-                    BaselinePressureAtm: 1.0
-                },
-                RecordedEquations: Snapshot.History,
-                Vessels: Snapshot.Vessels,
-                SolidSpecimens: Snapshot.SolidObjects,
-                AvailableLabCatalog: this.#BuildCatalogString()
-            })
+            const UserPrompt = JSON.stringify(this.#CompactSnapshot(Snapshot))
 
             try {
-                const { Data } = await this.RequestJson(this.ReportModels, SystemPrompt, UserPrompt, 2600, 0.25)
+                const { Data } = await this.RequestJson(this.ReportModels, SystemPrompt, UserPrompt, 1100, 0.2, false)
                 const Normalized = {
                     Title: String(Data.Title ?? Data.title ?? "Laboratory Experiment Analysis"),
                     Abstract: String(Data.Abstract ?? Data.abstract ?? ""),
-                    Observations: Array.isArray(Data.Observations ?? Data.observations) ? (Data.Observations ?? Data.observations).map(String) : [],
+                    Observations: Array.isArray(Data.Observations ?? Data.observations) ? (Data.Observations ?? Data.observations).slice(0, 4).map(String) : [],
                     ReactionAnalyses: Array.isArray(Data.ReactionAnalyses ?? Data.reactionAnalyses)
-                        ? (Data.ReactionAnalyses ?? Data.reactionAnalyses).map(Item => ({
+                        ? (Data.ReactionAnalyses ?? Data.reactionAnalyses).slice(0, 6).map(Item => ({
                             Equation: String(Item.Equation ?? Item.equation ?? ""),
                             Type: String(Item.Type ?? Item.type ?? "Chemical Reaction"),
                             Mechanism: String(Item.Mechanism ?? Item.mechanism ?? ""),
                             Thermodynamics: String(Item.Thermodynamics ?? Item.thermodynamics ?? "")
                         }))
                         : [],
-                    SafetyNotes: Array.isArray(Data.SafetyNotes ?? Data.safetyNotes) ? (Data.SafetyNotes ?? Data.safetyNotes).map(String) : [],
+                    SafetyNotes: Array.isArray(Data.SafetyNotes ?? Data.safetyNotes) ? (Data.SafetyNotes ?? Data.safetyNotes).slice(0, 3).map(String) : [],
                     NextExperiments: Array.isArray(Data.NextExperiments ?? Data.nextExperiments)
-                        ? (Data.NextExperiments ?? Data.nextExperiments).map(Item => ({
+                        ? (Data.NextExperiments ?? Data.nextExperiments).slice(0, 3).map(Item => ({
                             Title: String(Item.Title ?? Item.title ?? ""),
                             Reagents: String(Item.Reagents ?? Item.reagents ?? ""),
                             ExpectedOutcome: String(Item.ExpectedOutcome ?? Item.expectedOutcome ?? "")
