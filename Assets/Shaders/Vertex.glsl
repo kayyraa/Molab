@@ -372,6 +372,27 @@ float EvaluateSurfaceLocalY(vec2 NormXZ, float BaseR, float MetricR, out float W
 }
 #endif
 
+#ifdef PowderPass
+float PHash(vec2 P) {
+    return fract(sin(dot(P, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float PNoise(vec2 P) {
+    vec2 I = floor(P);
+    vec2 F = fract(P);
+    F = F * F * (3.0 - 2.0 * F);
+    return mix(mix(PHash(I), PHash(I + vec2(1.0, 0.0)), F.x), mix(PHash(I + vec2(0.0, 1.0)), PHash(I + vec2(1.0, 1.0)), F.x), F.y);
+}
+
+float PowderHeight(vec2 P, float Rr) {
+    float R = length(P) / Rr;
+    float Edge = 1.0 - smoothstep(0.78, 0.98, R);
+    float Heap = 1.0 - smoothstep(0.0, 1.0, R);
+    float Rough = PNoise(P * 11.0) * 0.6 + PNoise(P * 27.0 + 7.3) * 0.3 + PNoise(P * 61.0 + 3.1) * 0.1;
+    return (Heap * 0.55 + Rough * 0.45) * Edge;
+}
+#endif
+
 #if defined(LiquidPass) || defined(PowderPass)
 void ClipMain() {
     float Radial = length(APosition.xz);
@@ -391,6 +412,20 @@ void ClipMain() {
         float Lu = 0.5 * length(vec2(2.0 * Rm, Height)) * 1.43;
         Local = vec3(C0 + Tt * (APosition.x * Lu), APosition.z * Rm * 1.43);
         Norm = vec3(Nn, 0.0);
+        #ifdef PowderPass
+        if (IsTopLayer > 0.5) {
+            float Rr = max(max(BaseRadius, TopRadius), 0.05);
+            float Amp = 0.12 * Rr * (1.0 - Wetness * 0.55);
+            float Eps = 0.012;
+            float H0 = PowderHeight(Local.xz, Rr);
+            float Hu = PowderHeight(Local.xz + vec2(Tt.x * Eps, 0.0), Rr);
+            float Hz = PowderHeight(Local.xz + vec2(0.0, Eps), Rr);
+            float DhDu = (Hu - H0) * Amp / Eps;
+            float DhDz = (Hz - H0) * Amp / Eps;
+            Norm = normalize(vec3(Nn, 0.0) - vec3(Tt, 0.0) * DhDu - vec3(0.0, 0.0, DhDz));
+            Local += vec3(Nn, 0.0) * (H0 * Amp);
+        }
+        #endif
     } else {
         float T = clamp(mix(LayerBottom, LayerTop, APosition.y), 0.0, 0.995);
         float R = max(0.012, RadiusAt(T) - Inset);
@@ -547,6 +582,27 @@ void main() {
         P.xz *= Tear;
         P.y = P.y * 1.30 - 0.16 * (1.0 - P.y * P.y);
         N = normalize(vec3(ANormal.x / Tear, ANormal.y, ANormal.z / Tear));
+    } else if (Mode > 4.5) {
+        P *= 1.0;
+    } else if (Mode > 3.5) {
+        float Aspect = AInstColorAlpha.r;
+        float Taper = AInstColorAlpha.g;
+        vec3 Bp = sign(P) * pow(abs(P), vec3(0.45));
+        P = mix(P, Bp, 0.8);
+        N = normalize(sign(ANormal) * pow(abs(ANormal), vec3(2.0)));
+        float Wide = mix(Taper, 1.0, P.z * 0.5 + 0.5) * 1.1;
+        P = vec3(P.x * Wide, P.y * 0.07, P.z * Aspect);
+        N = normalize(vec3(N.x / max(Wide, 0.05), N.y / 0.07, N.z / Aspect));
+        float Ta = AInstMat.x;
+        float Ca = cos(Ta);
+        float Sa = sin(Ta);
+        P = vec3(P.x, P.y * Ca - P.z * Sa, P.y * Sa + P.z * Ca);
+        N = vec3(N.x, N.y * Ca - N.z * Sa, N.y * Sa + N.z * Ca);
+        float Tb = AInstMat.z;
+        float Cb = cos(Tb);
+        float Sb = sin(Tb);
+        P = vec3(P.x * Cb - P.y * Sb, P.x * Sb + P.y * Cb, P.z);
+        N = vec3(N.x * Cb - N.y * Sb, N.x * Sb + N.y * Cb, N.z);
     } else if (Mode < 0.5) {
         float Disp = 1.0 + 0.26 * sin(P.x * 5.2 + Phase) * cos(P.y * 6.4 - Phase) * sin(P.z * 5.2);
         P *= Disp;
@@ -562,6 +618,38 @@ void main() {
     VColor = AInstColorAlpha.rgb;
     VMat = vec4(AInstMat.x, Mode, AInstMat.z, AInstColorAlpha.a);
     VLocal = RP;
+    gl_Position = ViewProj * vec4(World, 1.0);
+}
+#endif
+
+#ifdef MeshPass
+layout(location = 0) in vec3 APosition;
+layout(location = 1) in vec3 ANormal;
+layout(location = 2) in vec4 AInstPosRad;
+layout(location = 3) in vec4 AInstColorAlpha;
+layout(location = 4) in vec4 AInstMat;
+layout(location = 5) in vec3 ATint;
+uniform mat4 ViewProj;
+out vec3 VWorldPos;
+out vec3 VNormal;
+out vec3 VColor;
+out float VAlpha;
+void main() {
+    float Yaw = AInstMat.w * 6.2831853;
+    float Tilt = AInstMat.x + AInstMat.w * 3.7;
+    float Cy = cos(Yaw);
+    float Sy = sin(Yaw);
+    float Cx = cos(Tilt);
+    float Sx = sin(Tilt);
+    vec3 P = vec3(APosition.x, APosition.y * Cx - APosition.z * Sx, APosition.y * Sx + APosition.z * Cx);
+    vec3 N = vec3(ANormal.x, ANormal.y * Cx - ANormal.z * Sx, ANormal.y * Sx + ANormal.z * Cx);
+    P = vec3(P.x * Cy - P.z * Sy, P.y, P.x * Sy + P.z * Cy);
+    N = vec3(N.x * Cy - N.z * Sy, N.y, N.x * Sy + N.z * Cy);
+    vec3 World = AInstPosRad.xyz + P * AInstPosRad.w;
+    VWorldPos = World;
+    VNormal = normalize(N);
+    VColor = AInstColorAlpha.rgb * ATint;
+    VAlpha = AInstColorAlpha.a;
     gl_Position = ViewProj * vec4(World, 1.0);
 }
 #endif

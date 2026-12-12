@@ -848,6 +848,8 @@ float GrainNoise(vec3 P) {
     return mix(A, B, F.z);
 }
 
+vec3 GrainId;
+
 float VoronoiCell(vec3 P, out vec3 CenterDelta) {
     vec3 I = floor(P);
     vec3 F = fract(P);
@@ -863,6 +865,7 @@ float VoronoiCell(vec3 P, out vec3 CenterDelta) {
                 if (Dist < MinDist) {
                     MinDist = Dist;
                     CenterDelta = D;
+                    GrainId = I + O;
                 }
             }
         }
@@ -878,17 +881,26 @@ void main() {
     vec3 SunDir = normalize(vec3(-0.45, 0.85, 0.55));
     float Gs = max(GrainScale, 0.18);
 
-    vec3 Delta;
-    float Voro = VoronoiCell(VLocalPos * (48.0 * Gs), Delta);
-    vec3 CellNorm = normalize(-Delta + vec3(0.001));
+    vec3 Warp = vec3(
+        GrainNoise(VLocalPos * (9.0 * Gs)),
+        GrainNoise(VLocalPos * (9.0 * Gs) + 17.3),
+        GrainNoise(VLocalPos * (9.0 * Gs) + 41.7)
+    ) - 0.5;
+    vec3 Wp = VLocalPos + Warp * (0.09 / Gs);
+    float Patch = GrainNoise(Wp * (5.0 * Gs));
 
-    float Coarse = GrainNoise(VLocalPos * (28.0 * Gs));
-    float Fine = GrainNoise(VLocalPos * (84.0 * Gs));
-    float Micro = Hash3(floor(VLocalPos * (140.0 * Gs)));
+    vec3 Delta;
+    float Voro = VoronoiCell(Wp * (48.0 * Gs * mix(0.75, 1.35, Patch)), Delta);
+    vec3 CellNorm = normalize(-Delta + vec3(0.001));
+    float GrainHash = Hash3(GrainId + 3.1);
+
+    float Coarse = GrainNoise(Wp * (28.0 * Gs));
+    float Fine = GrainNoise(Wp * (84.0 * Gs) + Delta * 3.7);
+    float Micro = Hash3(floor(Wp * (140.0 * Gs)) + 7.0);
     float Sparkle = pow(Micro, 18.0) * (1.0 - Wetness * 0.7);
 
     vec3 Perturb = mix(CellNorm, vec3(Coarse - 0.5, (Voro - 0.45) * 0.75, Fine - 0.5), 0.5);
-    N = normalize(mix(N, normalize(N + Perturb * 0.55), 0.65 * (1.0 - Wetness * 0.35)));
+    N = normalize(mix(N, normalize(N + Perturb * 0.95), 0.8 * (1.0 - Wetness * 0.35)));
 
     float NdotL = max(dot(N, SunDir), 0.0);
     vec3 H = normalize(V + SunDir);
@@ -897,7 +909,7 @@ void main() {
     float GrainAo = mix(0.72, 1.08, 1.0 - Voro * 0.45);
     float WallAo = VPart > 1.5 ? mix(1.0, 0.82, smoothstep(0.68, 1.0, VRadial)) : mix(0.80, 0.98, smoothstep(0.0, 0.25, VLocalPos.y));
 
-    vec3 ShadeBase = BaseColor * mix(1.0, 0.82, Wetness);
+    vec3 ShadeBase = BaseColor * mix(1.0, 0.82, Wetness) * (0.74 + 0.5 * GrainHash) * (0.88 + 0.24 * Patch);
     vec3 Diffuse = ShadeBase * (0.55 + 0.48 * NdotL) * GrainAo * WallAo * (0.84 + 0.30 * Fine);
     vec3 Highlights = mix(vec3(1.0), ShadeBase, Metallic) * (Spec + Sparkle * mix(0.55, 0.12, Roughness));
     vec3 PtLight = PointLightTerm(VWorldPos, N, V, 32.0, 0.28, 0.18) * ShadeBase;
@@ -926,6 +938,34 @@ void main() {
     float Mode = VMat.y;
     float Heat = VMat.z;
     float LifeFade = clamp(VMat.w, 0.0, 1.0);
+
+    if (Mode > 4.5) {
+        float Wrap = clamp(dot(N, SunDir) * 0.5 + 0.5, 0.0, 1.0);
+        float FoamRim = pow(1.0 - NdotV, 2.5);
+        float FoamSpec = pow(max(dot(N, H), 0.0), 40.0) * 0.55;
+        vec3 FoamBase = VColor * (0.92 + Heat * 0.12);
+        vec3 FoamCol = FoamBase * (0.62 + 0.38 * Wrap) + vec3(0.9, 0.96, 1.0) * FoamRim * 0.25 + vec3(1.0) * FoamSpec;
+        float FoamAlpha = clamp(LifeFade, 0.0, 1.0) * 0.96;
+        if (FoamAlpha < 0.02) discard;
+        OutColor = vec4(FoamCol, FoamAlpha);
+        return;
+    }
+
+    if (Mode > 3.5) {
+        vec3 Ns = dot(N, V) < 0.0 ? -N : N;
+        float Nv = max(dot(Ns, V), 0.0);
+        float Fresnel = pow(1.0 - Nv, 2.0);
+        float Spec1 = pow(max(dot(Ns, H), 0.0), 120.0) * 1.8;
+        vec3 H2 = normalize(V + normalize(vec3(0.65, 0.45, -0.35)));
+        float Spec2 = pow(max(dot(Ns, H2), 0.0), 60.0) * 0.8;
+        vec3 GlassBase = mix(vec3(0.80, 0.92, 0.98), vec3(0.70, 0.95, 0.88), VColor.b);
+        vec3 Glass = mix(GlassBase * (0.55 + 0.45 * max(dot(Ns, SunDir), 0.0)), vec3(0.97, 0.99, 1.0), Fresnel);
+        vec3 Col = Glass + vec3(1.0) * (Spec1 + Spec2);
+        float Alpha = clamp((0.16 + Fresnel * 0.55 + (Spec1 + Spec2) * 0.4) * LifeFade, 0.0, 0.9);
+        if (Alpha < 0.02) discard;
+        OutColor = vec4(Col, Alpha);
+        return;
+    }
 
     if (Mode > 2.5) {
         float Core = pow(clamp(NdotV, 0.0, 1.0), 3.6);
@@ -985,6 +1025,31 @@ void main() {
     Alpha = clamp(Alpha + Spec * 0.12 * (1.0 - Soft) + Heat * 0.28, 0.02, 0.94);
     if (Alpha < 0.02) discard;
     OutColor = vec4(Col, Alpha);
+}
+#endif
+
+#ifdef MeshPass
+in vec3 VWorldPos;
+in vec3 VNormal;
+in vec3 VColor;
+in float VAlpha;
+uniform vec3 CameraPos;
+uniform vec4 MatA;
+uniform vec4 MatB;
+out vec4 OutColor;
+void main() {
+    vec3 N = normalize(VNormal);
+    if (!gl_FrontFacing) N = -N;
+    vec3 V = normalize(CameraPos - VWorldPos);
+    vec3 SunDir = normalize(vec3(-0.45, 0.85, 0.55));
+    float NdotV = max(dot(N, V), 0.0);
+    float Lit = mix(max(dot(N, SunDir), 0.0), dot(N, SunDir) * 0.5 + 0.5, MatA.x);
+    vec3 H = normalize(V + SunDir);
+    float Spec = pow(max(dot(N, H), 0.0), MatA.y) * MatA.z;
+    float Rim = pow(1.0 - NdotV, 3.0) * MatA.w;
+    float Fres = pow(1.0 - NdotV, 2.5) * MatB.y;
+    vec3 Col = VColor * (0.46 + 0.54 * Lit) + vec3(1.0) * (Spec + Rim) + VColor * MatB.x;
+    OutColor = vec4(Col, clamp(MatB.z * VAlpha + Fres, 0.0, 1.0));
 }
 #endif
 
