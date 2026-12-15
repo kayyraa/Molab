@@ -109,12 +109,23 @@ function ZoomBy(Delta) {
     CamTargetDist = Math.max(globalThis.CamMinDist, Math.min(globalThis.CamMaxDist, CamTargetDist + Delta))
 }
 
-function FormatFormula(Parts) {
+function StateTagForChem(State) {
+    if (State === "Gas") return "g"
+    if (State === "Liquid") return "l"
+    if (State === "Particle") return "s"
+    return ""
+}
+
+function FormatFormula(Parts, StateTag = "") {
     if (!Parts || !Parts.length) return ""
-    return Parts.map(Part => {
+    const Clean = Parts.filter(Part => !/^\(?(aq|l|g|s)\)?$/i.test(Part))
+    const Html = Clean.map(Part => {
         const Match = Part.match(/^([A-Za-z()]+)-(\d+)$/)
-        return Match ? `${Match[1]}<sub>${Match[2]}</sub>` : Part
+        if (Match) return `${Match[1]}<sub>${Match[2]}</sub>`
+        if (/^-\d+$/.test(Part)) return `<sub>${Part.slice(1)}</sub>`
+        return Part
     }).join("")
+    return StateTag ? `${Html}<sub>(${StateTag})</sub>` : Html
 }
 
 const VialArtCache = new Map()
@@ -246,7 +257,8 @@ if (SpecLenRange) {
 
 function ComputeAddDose(Chemical, Vessel, RelativeY = 0.5) {
     if (!Chemical || !Vessel) return { Ml: 0, Mol: 0 }
-    const Recipient = Vessel.IsFunnel ? (AppPhysics.FunnelDestination(Vessel) ?? Vessel) : Vessel
+    const BypassFunnel = Vessel.IsFunnel && !Vessel.HasFilter
+    const Recipient = BypassFunnel ? (AppPhysics.FunnelDestination(Vessel) ?? Vessel) : Vessel
     const Funnelled = Recipient !== Vessel
     const IsGas = Chemical.State === "Gas"
     const Cap = Math.max(0.01, Recipient.EffectiveCapacity ?? Recipient.Capacity ?? 100)
@@ -280,7 +292,10 @@ function UpdateActiveIndicator() {
     } else if (InteractionMode === "Tool") {
         Dot.style.background = ActiveTool === "Match" ? "#ea580c" : ActiveTool === "PhPaper" ? "#fde047" : ActiveTool === "Balloon" ? "#ef4444" : "#ffffff"
         const ToolObj = globalThis.Tools.find(T => T.Id === ActiveTool)
-        const Fallback = ActiveTool === "Cork" ? "Cork" : ActiveTool === "Balloon" ? "Balloon (Tap outlet)" : "Move"
+        const Fallback = ActiveTool === "Cork" ? "Cork"
+            : ActiveTool === "Balloon" ? "Balloon (Tap outlet)"
+            : ActiveTool === "FilterPaper" ? "Filter Paper (Tap funnel)"
+            : "Move"
         Text.textContent = `Tool: ${ToolObj?.Name ?? Fallback}`
     } else if (InteractionMode === "Connect") {
         Dot.style.background = "#bae6fd"
@@ -398,7 +413,7 @@ function RenderPopoverContent() {
 
         const Sub = document.createElement("div")
         Sub.className = "PopoverFormula"
-        if (Item.Formula) Sub.innerHTML = FormatFormula(Item.Formula)
+        if (Item.Formula) Sub.innerHTML = FormatFormula(Item.Formula, StateTagForChem(Item.State))
         else Sub.textContent = Item.Material ?? ""
         Popover.append(Sub)
 
@@ -532,8 +547,8 @@ function RenderShelf() {
             const Card = document.createElement("div")
             Card.className = "ShelfCard"
             const Img = document.createElement("img")
-            Img.src = Spec.Image
             Img.alt = Spec.Name
+            globalThis.SafeSetImage(Img, Spec.Image, () => globalThis.ApparatusIcon ? globalThis.ApparatusIcon(Spec.Kind) : "", Spec)
             const Label = document.createElement("span")
             Label.className = "ShelfLabel"
             Label.textContent = Spec.ShortName
@@ -565,8 +580,8 @@ function RenderShelf() {
             const Card = document.createElement("div")
             Card.className = "ShelfCard"
             const Img = document.createElement("img")
-            Img.src = Spec.Image
             Img.alt = Spec.Name
+            globalThis.SafeSetImage(Img, Spec.Image, () => globalThis.ApparatusIcon ? globalThis.ApparatusIcon(Spec.Kind) : "", Spec)
             const Label = document.createElement("span")
             Label.className = "ShelfLabel"
             Label.textContent = Spec.ShortName
@@ -591,7 +606,7 @@ function RenderShelf() {
                     ToggleDrawer(false)
                     return
                 }
-                if (Spec.IsToolAction === "Cork" || Spec.IsToolAction === "Balloon") {
+                if (Spec.IsToolAction === "Cork" || Spec.IsToolAction === "Balloon" || Spec.IsToolAction === "FilterPaper") {
                     InteractionMode = "Tool"
                     ActiveTool = Spec.IsToolAction
                     UpdateActiveIndicator()
@@ -627,15 +642,13 @@ function RenderShelf() {
 
             const Img = document.createElement("img")
             Img.className = "VialArt"
-            Img.src = Chem.Image
             Img.alt = Chem.Name
-            Img.onerror = () => {
-                Img.src = GetReagentJarArt(Chem, Index)
-            }
+            globalThis.SafeSetImage(Img, Chem.Image, () => GetReagentJarArt(Chem, Index), Chem)
 
+            const StateTag = StateTagForChem(Chem.State)
             const FormulaEl = document.createElement("span")
-            FormulaEl.className = "VialFormula" + (FormulaFlat.length >= 6 ? " Compact" : "")
-            FormulaEl.innerHTML = FormatFormula(Chem.Formula)
+            FormulaEl.className = "VialFormula" + (FormulaFlat.length >= 5 ? " Compact" : "")
+            FormulaEl.innerHTML = FormatFormula(Chem.Formula, StateTag)
             const Lum = Chem.Color[0] * 0.299 + Chem.Color[1] * 0.587 + Chem.Color[2] * 0.114
             const LightFill = Lum > 0.58 && (Chem.Transparency ?? 0) < 0.65 && Chem.State !== "Gas"
             FormulaEl.style.color = LightFill ? "rgba(18, 32, 54, 0.94)" : "rgba(255, 255, 255, 0.98)"
@@ -690,8 +703,8 @@ function RenderShelf() {
             const Card = document.createElement("div")
             Card.className = "ShelfCard" + (InteractionMode === "Tool" && ActiveTool === Tool.Id ? " Active" : "")
             const Img = document.createElement("img")
-            Img.src = Tool.Image
             Img.alt = Tool.Name
+            globalThis.SafeSetImage(Img, Tool.Image, () => globalThis.ToolIcon(Tool.Id), Tool)
             const Label = document.createElement("span")
             Label.className = "ShelfLabel"
             Label.textContent = Tool.ShortName
@@ -892,9 +905,9 @@ function GenerateLabReport() {
             ${Vessels.map(V => {
                 const Summary = AppPhysics.Chemistry.SummarizeVessel(V)
                 const CompStr = Summary.length
-                    ? Summary.map(S => `${S.Formula.map(P => P.replace("-", "")).join("")} (${S.Amount.toFixed(1)}mL)`).join(", ")
+                    ? Summary.map(S => `${S.Formula.map(P => P.replace("-", "")).join("")}(${S.StateTag}) (${S.Amount.toFixed(1)}mL)`).join(", ")
                     : "Empty"
-                const StatusStr = V.HasBalloon ? `Balloon (${Math.round(V.BalloonVolume)}mL)` : V.Sealed ? "Stoppered" : "Open Vessel"
+                const StatusStr = V.HasBalloon ? `Balloon (${Math.round(V.BalloonVolume)}mL)` : V.Sealed ? "Stoppered" : V.HasFilter ? "Filter Fitted" : "Open Vessel"
                 return `
                   <tr>
                     <td><strong>${V.Name}</strong>${V.Label ? ` &ldquo;${V.Label}&rdquo;` : ""}</td>
@@ -911,7 +924,7 @@ function GenerateLabReport() {
                 <td>${Math.round(S.Temperature)}&deg;C</td>
                 <td>1.00 atm</td>
                 <td>${S.SubmergedVesselId !== -1 ? "Submerged" : "On Bench"}</td>
-                <td>${S.Formula.map(P => P.replace("-", "")).join("")} (${(S.VolumeMl * S.Density).toFixed(1)}g)</td>
+                <td>${S.Formula.map(P => P.replace("-", "")).join("")}(s) (${(S.VolumeMl * S.Density).toFixed(1)}g)</td>
               </tr>
             `).join("")}
           </tbody>
@@ -1056,7 +1069,7 @@ function ClassifyEquation(Eq) {
     if (Eq.includes("Precipitate") || Eq.includes("↓")) return "Precipitation"
     if (Eq.includes("Thermite")) return "High-Exotherm Thermite"
     if (Eq.includes("Dehydration")) return "Acid Dehydration"
-    if (Eq.includes("Sublimation") || Eq.includes("Condensation")) return "Phase Change"
+    if (Eq.includes("Melting") || Eq.includes("Sublimation") || Eq.includes("Condensation")) return "Phase Change"
     if (Eq.includes("→") || Eq.includes("decomp")) return "Decomposition"
     return "Chemical Reaction"
 }
@@ -1187,6 +1200,10 @@ BindZoomButton(ZoomOutBtn, 1)
 let MenuTarget = null
 let MenuHovering = false
 let HoverCandidate = null
+let HoverStartTime = 0
+let LastHoverObj = null
+let LastPointerX = 0
+let LastPointerY = 0
 let HoverTimer = 0
 let HideMenuTimer = 0
 
@@ -1292,6 +1309,19 @@ function OpenContextMenu(Target) {
             ShapeActions.append(Sb)
         }
         ContextMenu.append(ShapeActions)
+
+        const CrushRow = document.createElement("div")
+        CrushRow.className = "MenuActions"
+        const CrushBtn = document.createElement("button")
+        CrushBtn.className = "MenuBtn"
+        CrushBtn.textContent = "Crush to Powder"
+        CrushBtn.addEventListener("click", () => {
+            AppPhysics.Chemistry.CrushSolidObject(Target)
+            HideContextMenu()
+        })
+        CrushRow.append(CrushBtn)
+        ContextMenu.append(CrushRow)
+
         AddSliderRow(ContextMenu, "Dia", Target.Radius, 0.03, 0.22, 0.01, "m", Val => {
             Target.Radius = Val
             Target.UpdateInertia()
@@ -1308,34 +1338,54 @@ function OpenContextMenu(Target) {
             Actions.className = "MenuActions"
             const PowerBtn = document.createElement("button")
             PowerBtn.className = "MenuBtn" + (Target.Active ? " Active" : "")
-            PowerBtn.textContent = Target.Active ? "Flame: ON" : "Flame: OFF"
+            PowerBtn.textContent = Target.IsStirrer
+                ? (Target.Active ? "Heat: ON" : "Heat: OFF")
+                : (Target.Active ? "Flame: ON" : "Flame: OFF")
             PowerBtn.addEventListener("click", () => {
                 Target.Active = !Target.Active
                 PowerBtn.classList.toggle("Active", Target.Active)
-                PowerBtn.textContent = Target.Active ? "Flame: ON" : "Flame: OFF"
+                PowerBtn.textContent = Target.IsStirrer
+                    ? (Target.Active ? "Heat: ON" : "Heat: OFF")
+                    : (Target.Active ? "Flame: ON" : "Flame: OFF")
             })
             Actions.append(PowerBtn)
+            if (Target.IsStirrer) {
+                const StirBtn = document.createElement("button")
+                StirBtn.className = "MenuBtn" + (Target.StirActive ? " Active" : "")
+                StirBtn.textContent = Target.StirActive ? "Stir: ON" : "Stir: OFF"
+                StirBtn.addEventListener("click", () => {
+                    Target.StirActive = !Target.StirActive
+                    StirBtn.classList.toggle("Active", Target.StirActive)
+                    StirBtn.textContent = Target.StirActive ? "Stir: ON" : "Stir: OFF"
+                })
+                Actions.append(StirBtn)
+            }
             ContextMenu.append(Actions)
             AddSliderRow(ContextMenu, "Temp", Target.TargetTemp, 50, 1500, 10, "°C", Val => {
                 Target.TargetTemp = Val
             })
-            AddSliderRow(ContextMenu, "Size", Target.Scale, 0.6, 1.6, 0.05, "x", Val => { Target.Scale = Val })
         } else if (Target.Category === "Cooler") {
             AddSliderRow(ContextMenu, "Temp", Target.TargetTemp, -20, 20, 1, "°C", Val => {
                 Target.TargetTemp = Val
             })
-            AddSliderRow(ContextMenu, "Size", Target.Scale, 0.6, 1.6, 0.05, "x", Val => { Target.Scale = Val })
         } else if (Target.Kind === "Stand") {
             AddSliderRow(ContextMenu, "Ring Height", Target.RingHeight ?? 1.05, 0.45, 2.0, 0.05, "m", Val => {
                 Target.RingHeight = Val
             })
-            AddSliderRow(ContextMenu, "Size", Target.Scale, 0.6, 1.6, 0.05, "x", Val => { Target.Scale = Val })
-        } else if (Target.Kind === "Tripod") {
-            AddSliderRow(ContextMenu, "Size", Target.Scale, 0.6, 1.6, 0.05, "x", Val => { Target.Scale = Val })
         }
     } else {
         const Actions = document.createElement("div")
         Actions.className = "MenuActions"
+        if (Target.IsFunnel) {
+            const FilterBtn = document.createElement("button")
+            FilterBtn.className = "MenuBtn" + (Target.HasFilter ? " Active" : "")
+            FilterBtn.textContent = Target.HasFilter ? "Remove Filter" : "Fit Filter Paper"
+            FilterBtn.addEventListener("click", () => {
+                Target.HasFilter = !Target.HasFilter
+                OpenContextMenu(Target)
+            })
+            Actions.append(FilterBtn)
+        }
         if (Target.Sealable) {
             const CorkBtn = document.createElement("button")
             CorkBtn.className = "MenuBtn" + (Target.Sealed ? " Active" : "")
@@ -1381,16 +1431,14 @@ function OpenContextMenu(Target) {
             Target.BalloonVolume = 0
             Target.BalloonInflation = 0
             Target.Condensation = 0
+            Target.Foam = 0
+            Target.FoamColumn = 0
             Target.Mixed = false
             Target.Burning = false
             Target.IgniteTimer = 0
         })
         Actions.append(EmptyBtn)
         ContextMenu.append(Actions)
-
-        AddSliderRow(ContextMenu, "Size", Target.Scale, 0.6, 1.6, 0.05, "x", Val => { Target.Scale = Val })
-        AddSliderRow(ContextMenu, "Width", Target.WidthScale, 0.6, 1.6, 0.05, "x", Val => { Target.Scale = Val })
-        AddSliderRow(ContextMenu, "Height", Target.HeightScale, 0.6, 1.6, 0.05, "x", Val => { Target.Scale = Val })
     }
 
     const ColorRow = document.createElement("div")
@@ -1509,6 +1557,9 @@ document.addEventListener("pointerdown", Event => {
     }
     if (TopDrawer.classList.contains("Open") && !TopDrawer.contains(Event.target) && !InsidePopover && !Event.target.closest(".CircleBtn")) {
         ToggleDrawer(false)
+    }
+    if (ContextMenu.classList.contains("Visible") && !ContextMenu.contains(Event.target) && !Event.target.closest(".MenuBtn")) {
+        HideContextMenu()
     }
 })
 
@@ -1809,7 +1860,20 @@ function StartPan(Event) {
     PanLastY = Event.clientY
 }
 
-Canvas.addEventListener("contextmenu", Event => Event.preventDefault())
+Canvas.addEventListener("contextmenu", Event => {
+    Event.preventDefault()
+    const HitS = AppRenderer.HitTestSolidObject(Event.clientX, Event.clientY)
+    const HitV = AppRenderer.HitTestVessel(Event.clientX, Event.clientY)
+    const HitE = AppRenderer.HitTestEquipment(Event.clientX, Event.clientY)
+    let Closest = null
+    let BestDist = Infinity
+    if (HitS && HitS.Dist < BestDist) { BestDist = HitS.Dist; Closest = HitS.SolidObject }
+    if (HitE && HitE.Dist < BestDist) { BestDist = HitE.Dist; Closest = HitE.Equipment }
+    if (HitV && HitV.Dist < BestDist - (HitS ? 0.35 : 0)) { Closest = HitV.Vessel }
+    if (Closest) {
+        OpenContextMenu(Closest)
+    }
+})
 
 Canvas.addEventListener("wheel", Event => {
     Event.preventDefault()
@@ -1836,19 +1900,16 @@ Canvas.addEventListener("pointerdown", Event => {
         Panning = false
         PouringActive = false
         PendingPourVessel = null
-        HideContextMenu()
         PinchDist = PinchDistance()
         return
     }
 
     if (Event.button === 1 || Event.button === 2) {
-        HideContextMenu()
         StartPan(Event)
         return
     }
 
     if (DipLatched && GrabbedItem) {
-        HideContextMenu()
         const HitHeld = AppRenderer.HitTestSolidObject(Event.clientX, Event.clientY)
         if (HitHeld && HitHeld.SolidObject === GrabbedItem) {
             ReleaseDip()
@@ -1885,7 +1946,6 @@ Canvas.addEventListener("pointerdown", Event => {
     }
 
     if (HitAnySolid && InteractionMode !== "Connect" && InteractionMode !== "Tool") {
-        if (Event.pointerType === "mouse") HideContextMenu()
         InteractionMode = "Hand"
         ActiveTool = "Hand"
         GrabbedItem = HitS.SolidObject
@@ -1894,12 +1954,10 @@ Canvas.addEventListener("pointerdown", Event => {
         GrabbedItem.DropDepth = 0
         GrabbedItem.Velocity = [0, 0, 0]
         GrabbedItem.AngularVelocity = [0, 0, 0]
-        GrabPlaneY = Math.max(0.35, GrabbedItem.Position[1] + 0.12)
-        const BenchPt = AppRenderer.ScreenToBench(Event.clientX, Event.clientY, GrabPlaneY)
+        const BenchPt = AppRenderer.ScreenToBench(Event.clientX, Event.clientY, 0)
         GrabOffsetX = GrabbedItem.Position[0] - BenchPt[0]
-        GrabOffsetY = GrabPlaneY - GrabbedItem.Position[1]
         GrabOffsetZ = GrabbedItem.Position[2] - BenchPt[2]
-        GrabbedItem.Position[1] = GrabPlaneY
+        GrabPlaneY = Math.max(0.35, GrabbedItem.Position[1])
         GrabbedItem.TargetPos = [GrabbedItem.Position[0], GrabPlaneY, GrabbedItem.Position[2]]
         GrabLastTime = performance.now()
         GrabVelX = 0
@@ -1911,7 +1969,6 @@ Canvas.addEventListener("pointerdown", Event => {
 
     if (InteractionMode === "Hand") {
         if (HitAnyVessel) {
-            if (Event.pointerType === "mouse") HideContextMenu()
             GrabbedItem = HitV.Vessel
             GrabbedKind = "Vessel"
             GrabbedItem.Grabbed = true
@@ -1920,7 +1977,6 @@ Canvas.addEventListener("pointerdown", Event => {
             GrabOffsetZ = GrabbedItem.Position[2] - BenchPt[2]
             GrabbedItem.TargetPos = [GrabbedItem.Position[0], GrabbedItem.Position[1], GrabbedItem.Position[2]]
         } else if (HitE) {
-            if (Event.pointerType === "mouse") HideContextMenu()
             GrabbedItem = HitE.Equipment
             GrabbedKind = "Equipment"
             GrabbedItem.Grabbed = true
@@ -1929,7 +1985,6 @@ Canvas.addEventListener("pointerdown", Event => {
             GrabOffsetZ = GrabbedItem.Position[2] - BenchPt[2]
             GrabbedItem.TargetPos = [GrabbedItem.Position[0], GrabbedItem.Position[1], GrabbedItem.Position[2]]
         } else {
-            HideContextMenu()
             StartPan(Event)
         }
         return
@@ -1953,6 +2008,26 @@ Canvas.addEventListener("pointerdown", Event => {
             else if (HitE && HitE.Equipment.HasFlame) {
                 HitE.Equipment.Active = true
                 HitE.Equipment.Highlight = 1
+            }
+            return
+        }
+        if (ActiveTool === "Pestle") {
+            if (HitS) {
+                AppPhysics.Chemistry.CrushSolidObject(HitS.SolidObject)
+            } else if (HitV) {
+                for (const S of HitV.Vessel.Solids) S.GrainSize = 0
+                HitV.Vessel.Highlight = 0.8
+            } else if (!HitE) {
+                StartPan(Event)
+            }
+            return
+        }
+        if (ActiveTool === "FilterPaper") {
+            if (HitV && HitV.Vessel.IsFunnel) {
+                HitV.Vessel.HasFilter = !HitV.Vessel.HasFilter
+                HitV.Vessel.Highlight = 0.9
+            } else if (!HitE) {
+                StartPan(Event)
             }
             return
         }
@@ -2072,7 +2147,7 @@ window.addEventListener("pointermove", Event => {
 
     if (GrabbedItem && !DipLatched) {
         if (GrabbedKind === "SolidObject") {
-            const BenchPt = AppRenderer.ScreenToBench(Event.clientX, Event.clientY, GrabPlaneY)
+            const BenchPt = AppRenderer.ScreenToBench(Event.clientX, Event.clientY, 0)
             let NextX = BenchPt[0] + GrabOffsetX
             let NextZ = BenchPt[2] + GrabOffsetZ
             NextX = Math.max(-5.5, Math.min(5.5, NextX))
@@ -2087,20 +2162,14 @@ window.addEventListener("pointermove", Event => {
             GrabbedItem.TargetPos[1] = GrabPlaneY
             GrabbedItem.TargetPos[2] = NextZ
             GrabbedItem.Position[0] = NextX
-            GrabbedItem.Position[1] = GrabPlaneY
             GrabbedItem.Position[2] = NextZ
-            GrabbedItem.Velocity[0] = GrabVelX
-            GrabbedItem.Velocity[1] = 0
-            GrabbedItem.Velocity[2] = GrabVelZ
-            GrabbedItem.AngularVelocity[0] = 0
-            GrabbedItem.AngularVelocity[1] = 0
-            GrabbedItem.AngularVelocity[2] = 0
+            GrabbedItem.Position[1] = GrabPlaneY + (GrabbedItem.HoverLift || 0)
 
             let NearVessel = null
             for (const V of AppPhysics.Vessels) {
                 if (V.IsDestroyed || V.Sealed || V.HasBalloon) continue
                 const D = Math.hypot(NextX - V.Position[0], NextZ - V.Position[2])
-                if (D < V.EffectiveTopRadius + 0.4 && GrabPlaneY < V.Position[1] + V.EffectiveHeight + 0.9) {
+                if (D < V.EffectiveTopRadius + 0.35) {
                     NearVessel = V
                     break
                 }
@@ -2108,10 +2177,8 @@ window.addEventListener("pointermove", Event => {
 
             if (NearVessel) {
                 globalThis.Quat.Identity(GrabbedItem.TargetQuat)
-                GrabbedItem.Orientation.set(GrabbedItem.TargetQuat)
             } else if (GrabbedItem.Shape !== "Cube" && GrabbedItem.Shape !== "Sphere") {
                 globalThis.Quat.FromAxisAngle([0, 0, 1], Math.PI * 0.5, GrabbedItem.TargetQuat)
-                GrabbedItem.Orientation.set(GrabbedItem.TargetQuat)
             }
             return
         }
@@ -2147,50 +2214,6 @@ window.addEventListener("pointermove", Event => {
         }
         return
     }
-
-    if (Event.target !== Canvas) {
-        if (Event.pointerType === "mouse") HoverCandidate = null
-        return
-    }
-
-    const HitS = AppRenderer.HitTestSolidObject(Event.clientX, Event.clientY)
-    const HitV = AppRenderer.HitTestVessel(Event.clientX, Event.clientY)
-    const HitE = AppRenderer.HitTestEquipment(Event.clientX, Event.clientY)
-    if (HitS) HitS.SolidObject.Highlight = Math.max(HitS.SolidObject.Highlight, 0.35)
-    if (HitV) HitV.Vessel.Highlight = Math.max(HitV.Vessel.Highlight, 0.35)
-    if (HitE) HitE.Equipment.Highlight = Math.max(HitE.Equipment.Highlight, 0.35)
-
-    if (ToolTargetVessel) {
-        ClearToolStates()
-        if (HitV && HitV.Vessel === ToolTargetVessel && ActiveTool === "Stir") {
-            ToolTargetVessel.Stirring = true
-        }
-    }
-
-    if (Event.pointerType !== "mouse") return
-
-    let Closest = null
-    let BestDist = Infinity
-    if (HitS && HitS.Dist < BestDist) { BestDist = HitS.Dist; Closest = HitS.SolidObject }
-    if (HitE && HitE.Dist < BestDist) { BestDist = HitE.Dist; Closest = HitE.Equipment }
-    if (HitV && HitV.Dist < BestDist - (HitS ? 0.35 : 0)) { Closest = HitV.Vessel }
-
-    if (Closest !== HoverCandidate) {
-        HoverCandidate = Closest
-        clearTimeout(HoverTimer)
-        clearTimeout(HideMenuTimer)
-        if (Closest && InteractionMode === "Hand") {
-            HoverTimer = setTimeout(() => {
-                if (HoverCandidate === Closest && !GrabbedItem && !Panning && !AppPhysics.PourSession && !AppPhysics.PourCandidate) {
-                    OpenContextMenu(Closest)
-                }
-            }, MenuTarget ? 60 : 220)
-        } else if (!Closest && MenuTarget) {
-            HideMenuTimer = setTimeout(() => {
-                if (!MenuHovering && !HoverCandidate) HideContextMenu()
-            }, 300)
-        }
-    }
 })
 
 function EndPointer(Event) {
@@ -2212,13 +2235,26 @@ function EndPointer(Event) {
     const Moved = Math.hypot(Event.clientX - DownX, Event.clientY - DownY)
     const Quick = performance.now() - DownTime < 450
 
+    if (Event.button === 2 && Moved < 8) {
+        const HitS = AppRenderer.HitTestSolidObject(Event.clientX, Event.clientY)
+        const HitV = AppRenderer.HitTestVessel(Event.clientX, Event.clientY)
+        const HitE = AppRenderer.HitTestEquipment(Event.clientX, Event.clientY)
+        let Closest = null
+        let BestDist = Infinity
+        if (HitS && HitS.Dist < BestDist) { BestDist = HitS.Dist; Closest = HitS.SolidObject }
+        if (HitE && HitE.Dist < BestDist) { BestDist = HitE.Dist; Closest = HitE.Equipment }
+        if (HitV && HitV.Dist < BestDist - (HitS ? 0.35 : 0)) { Closest = HitV.Vessel }
+        if (Closest) OpenContextMenu(Closest)
+        return
+    }
+
     if (GrabbedItem && !DipLatched) {
         if (GrabbedKind === "SolidObject" && GrabbedItem.DipHint === "dip") {
             DipLatched = true
         } else {
             const Tapped = GrabbedItem
             ReleaseGrab()
-            if (Event.pointerType !== "mouse" && Moved < 10 && Quick && InteractionMode === "Hand") {
+            if (Moved < 8 && Quick && InteractionMode === "Hand") {
                 OpenContextMenu(Tapped)
             }
         }
@@ -2306,7 +2342,7 @@ function Frame(Now) {
     AppRenderer.CamTarget[1] += (CamTargetPos[1] - AppRenderer.CamTarget[1]) * Smooth
     AppRenderer.CamTarget[2] += (CamTargetPos[2] - AppRenderer.CamTarget[2]) * Smooth
 
-    if (MenuTarget && !IsSmallScreen()) PositionContextMenu(MenuTarget)
+    if (MenuTarget && !IsSmallScreen() && !GrabbedItem && !Panning) PositionContextMenu(MenuTarget)
     if (MenuTarget && Now - LastSolutionRefresh > 250) {
         LastSolutionRefresh = Now
         RefreshSolutionBox()
@@ -2314,6 +2350,29 @@ function Frame(Now) {
 
     const HoverHit = AppRenderer.HitTestVessel(PointerX, PointerY)
     const HoverSolid = AppRenderer.HitTestSolidObject(PointerX, PointerY)
+    const HoverEquip = AppRenderer.HitTestEquipment(PointerX, PointerY)
+    let Closest = null
+    let BestDist = Infinity
+    if (HoverSolid && HoverSolid.Dist < BestDist) { BestDist = HoverSolid.Dist; Closest = HoverSolid.SolidObject }
+    if (HoverEquip && HoverEquip.Dist < BestDist) { BestDist = HoverEquip.Dist; Closest = HoverEquip.Equipment }
+    if (HoverHit && HoverHit.Dist < BestDist - (HoverSolid ? 0.35 : 0)) { Closest = HoverHit.Vessel }
+
+    if (Closest) Closest.Highlight = Math.max(Closest.Highlight, 0.55)
+
+    const PointerMoved = Math.hypot(PointerX - LastPointerX, PointerY - LastPointerY) > 4
+    if (PointerMoved) {
+        LastPointerX = PointerX
+        LastPointerY = PointerY
+        LastHoverObj = Closest
+        HoverStartTime = Now
+    } else if (Closest && Closest === LastHoverObj && !GrabbedItem && !Panning && !AppPhysics.PourSession && !AppPhysics.PourCandidate) {
+        if (Now - HoverStartTime > 320 && MenuTarget !== Closest && InteractionMode === "Hand") {
+            OpenContextMenu(Closest)
+        }
+    } else if (!Closest) {
+        LastHoverObj = null
+    }
+
     AppRenderer.CursorPour = null
 
     let TooltipText = ""
@@ -2344,6 +2403,32 @@ function Frame(Now) {
         if (LeftMouseHeld) {
             if (HoverSolid) LightSolidObject(HoverSolid.SolidObject)
             else if (HoverHit) LightVessel(HoverHit.Vessel)
+        }
+    } else if (InteractionMode === "Tool" && ActiveTool === "Pestle") {
+        TooltipText = HoverSolid
+            ? `Tap to crush ${HoverSolid.SolidObject.Name} into powder`
+            : HoverHit
+                ? "Tap a solid part (or vessel solids) to crush"
+                : "Tap a solid part to crush to powder"
+        TooltipVisible = true
+        AppRenderer.ActiveCursor = {
+            X: PointerX,
+            Y: PointerY,
+            Valid: !!(HoverSolid || HoverHit),
+            Color: "#ffffff",
+            DoseLabel: false
+        }
+    } else if (InteractionMode === "Tool" && ActiveTool === "FilterPaper") {
+        TooltipText = HoverHit
+            ? (HoverHit.Vessel.IsFunnel ? (HoverHit.Vessel.HasFilter ? "Tap to remove filter paper" : "Tap to fit filter paper") : "Needs a funnel")
+            : "Tap a funnel to insert filter paper"
+        TooltipVisible = true
+        AppRenderer.ActiveCursor = {
+            X: PointerX,
+            Y: PointerY,
+            Valid: !!(HoverHit && HoverHit.Vessel.IsFunnel),
+            Color: "#ffffff",
+            DoseLabel: false
         }
     } else if (InteractionMode === "Tool" && ActiveTool === "Freeze") {
         AppRenderer.ActiveCursor = {

@@ -33,7 +33,6 @@ globalThis.Physics = class Physics {
     #Rot = [0, 0, 0]
     #Vel = [0, 0, 0]
     #Tmp = [0, 0, 0]
-    #Closest = [0, 0]
 
     constructor() {
         this.Chemistry = new globalThis.Chemistry(this)
@@ -64,6 +63,7 @@ globalThis.Physics = class Physics {
         Item.PrevTemperature = this.AmbientTemperature
         Item.ParentVessel = null
         Item.ParentSupport = null
+        Item.OnStandBase = false
         this.Vessels.push(Item)
         this.VesselMap.set(Item.Id, Item)
         return Item
@@ -139,6 +139,7 @@ globalThis.Physics = class Physics {
         }
         for (const Obj of this.SolidObjects) {
             if (Obj.SubmergedVesselId === Vessel.Id) Obj.SubmergedVesselId = -1
+            if (Obj.ContainingVesselId === Vessel.Id) Obj.ContainingVesselId = -1
         }
         Vessel.Destroy()
     }
@@ -148,7 +149,10 @@ globalThis.Physics = class Physics {
         if (Index !== -1) this.Equipment.splice(Index, 1)
         this.EquipmentMap.delete(Item.Id)
         for (const V of this.Vessels) {
-            if (V.ParentSupport === Item) V.ParentSupport = null
+            if (V.ParentSupport === Item) {
+                V.ParentSupport = null
+                V.OnStandBase = false
+            }
         }
         Item.Destroy()
     }
@@ -186,7 +190,8 @@ globalThis.Physics = class Physics {
     }
 
     Pour(Compound, Vessel, VolumeMl = 2.5) {
-        const Destination = Vessel.IsFunnel ? (this.FunnelDestination(Vessel) ?? Vessel) : Vessel
+        const BypassFunnel = Vessel.IsFunnel && !Vessel.HasFilter
+        const Destination = BypassFunnel ? (this.FunnelDestination(Vessel) ?? Vessel) : Vessel
         const VolBefore = Destination.TotalVolume
         const Added = this.Chemistry.AddChemical(Destination, Compound, VolumeMl)
         if (Added > 0.01 && Compound.State !== "Gas") {
@@ -230,11 +235,48 @@ globalThis.Physics = class Physics {
             Poured: 0,
             Flow: 0,
             Age: 0,
+            LiquidOnly: Source.Liquids.length > 0,
+            AutoPour: false,
+            TargetAmount: null,
+            DoseTargetEnd: 0,
+            StopReason: "",
             UiX: Target.Position[0],
             UiY: Target.Position[1] + Target.EffectiveHeight,
             UiZ: Target.Position[2]
         }
         return this.PourSession
+    }
+
+    TogglePourLiquidOnly() {
+        const Session = this.PourSession
+        if (!Session) return
+        Session.LiquidOnly = !Session.LiquidOnly
+        Session.StopReason = ""
+    }
+
+    ToggleAutoPour() {
+        const Session = this.PourSession
+        if (!Session) return
+        if (Session.AutoPour) {
+            Session.AutoPour = false
+            Session.TargetAmount = null
+            Session.Level = 0
+            return
+        }
+        Session.StopReason = ""
+        Session.TargetAmount = null
+        Session.AutoPour = true
+        Session.Level = Math.max(0.38, Session.Level)
+    }
+
+    StartPourDose(AmountMl) {
+        const Session = this.PourSession
+        if (!Session || AmountMl <= 0) return
+        Session.StopReason = ""
+        Session.TargetAmount = AmountMl
+        Session.DoseTargetEnd = Session.Poured + AmountMl
+        Session.AutoPour = true
+        Session.Level = Math.max(0.38, Session.Level)
     }
 
     CancelPour() {
@@ -246,6 +288,7 @@ globalThis.Physics = class Physics {
 
     SetPourLevel(Level) {
         if (!this.PourSession) return
+        this.PourSession.StopReason = ""
         this.PourSession.Level = Math.max(0, Math.min(1, Level))
     }
 
@@ -262,9 +305,30 @@ globalThis.Physics = class Physics {
         this.Particles.EmitSpark(VesselId, X, Y, Z)
     }
 
+    #StandRingSupportY(Eq, Item) {
+        if (Item.IsSeparatory) {
+            return Math.max(0, Eq.Position[1] + Eq.EffectiveSupportHeight - Item.RingSeat * Item.EffectiveScaleY)
+        }
+        if (Item.IsFunnel) {
+            const Sink = Item.IsFilter ? 0.14 : 0.18
+            return Math.max(0, Eq.Position[1] + Eq.EffectiveSupportHeight - Sink * Item.EffectiveScaleY)
+        }
+        const RingTopY = Eq.Position[1] + Eq.EffectiveSupportHeight + 0.022
+        if (Item.Shape === "Round") {
+            return Math.max(0, RingTopY - 0.09 * Item.EffectiveScaleY)
+        }
+        if (Item.Shape === "Dish" || Item.Kind === "Crucible" || Item.IsMortar) {
+            return Math.max(0, RingTopY - 0.02 * Item.EffectiveScaleY)
+        }
+        if (Item.EffectiveBaseRadius < 0.36) {
+            return Math.max(0, Eq.Position[1] + Eq.EffectiveSupportHeight - 0.25 * Item.EffectiveHeight)
+        }
+        return RingTopY
+    }
+
     FindEquipmentSnap(Item, X, Z) {
         if (Item.ClassName === "Apparatus") {
-            if (Item.Category === "Heater") {
+            if (Item.Category === "Heater" && !Item.IsStirrer) {
                 let Best = null
                 let BestDist = Infinity
                 for (const Other of this.Equipment) {
@@ -275,13 +339,25 @@ globalThis.Physics = class Physics {
                         Best = Other
                     }
                 }
-                if (Best) return { X: Best.Position[0], Z: Best.Position[2], SupportY: 0, Support: Best, VesselHost: null }
+                if (Best) {
+                    const BaseY = Best.Kind === "Stand" ? Best.Position[1] + 0.074 * Best.EffectiveScaleY : 0
+                    return { X: Best.Position[0], Z: Best.Position[2], SupportY: BaseY, Support: Best, VesselHost: null, OnStandBase: false }
+                }
             }
-            return { X, Z, SupportY: 0, Support: null, VesselHost: null }
+            return { X, Z, SupportY: 0, Support: null, VesselHost: null, OnStandBase: false }
         }
 
-        const RingTaken = (Eq, Except) => this.Vessels.some(V =>
-            V !== Except && !V.IsDestroyed && !V.Grabbed && V.ParentSupport === Eq && (V.IsFunnel || V.IsSeparatory)
+        const RingOccupant = (Eq, Except) => this.Vessels.find(V =>
+            V !== Except && !V.IsDestroyed && !V.Grabbed && V.ParentSupport === Eq && !V.OnStandBase
+        ) ?? null
+
+        const BaseOccupant = (Eq, Except) => this.Vessels.find(V =>
+            V !== Except && !V.IsDestroyed && !V.Grabbed && V.ParentSupport === Eq && V.OnStandBase
+        ) ?? null
+
+        const HasHeaterOnStand = Eq => this.Equipment.some(Other =>
+            Other.Category === "Heater" && !Other.IsStirrer &&
+            Math.hypot(Other.Position[0] - Eq.Position[0], Other.Position[2] - Eq.Position[2]) < Eq.EffectiveRadius + 0.35
         )
 
         const FindRing = Reach => {
@@ -290,7 +366,7 @@ globalThis.Physics = class Physics {
             for (const Eq of this.Equipment) {
                 if (Eq.Kind !== "Stand") continue
                 const D = Math.hypot(X - Eq.Position[0], Z - Eq.Position[2])
-                if (D >= Eq.EffectiveRadius + Reach || D >= BestDist || RingTaken(Eq, Item)) continue
+                if (D >= Eq.EffectiveRadius + Reach || D >= BestDist || RingOccupant(Eq, Item)) continue
                 BestDist = D
                 Best = Eq
             }
@@ -298,29 +374,19 @@ globalThis.Physics = class Physics {
         }
 
         if (Item.IsSeparatory) {
-const Ring = FindRing(0.5)
-        if (Ring) {
-            const SeatY = Ring.Eq.Position[1] + Ring.Eq.EffectiveSupportHeight - Item.RingSeat * Item.EffectiveScaleY
-            return { X: Ring.Eq.Position[0], Z: Ring.Eq.Position[2], SupportY: Math.max(0, SeatY), Support: Ring.Eq, VesselHost: null }
-        }
-        return { X, Z, SupportY: 0, Support: null, VesselHost: null }
-    }
-
-    if (!Item.IsFunnel && !Item.IsSeparatory) {
-        for (const Eq of this.Equipment) {
-            if (Eq.Kind !== "Stand") continue
-            const D = Math.hypot(X - Eq.Position[0], Z - Eq.Position[2])
-            if (D < Eq.EffectiveRadius + 0.35) {
+            const Ring = FindRing(0.5)
+            if (Ring) {
                 return {
-                    X: Eq.Position[0],
-                    Z: Eq.Position[2],
-                    SupportY: Eq.Position[1] + Eq.EffectiveBaseSupportHeight,
-                    Support: Eq,
-                    VesselHost: null
+                    X: Ring.Eq.Position[0],
+                    Z: Ring.Eq.Position[2],
+                    SupportY: this.#StandRingSupportY(Ring.Eq, Item),
+                    Support: Ring.Eq,
+                    VesselHost: null,
+                    OnStandBase: false
                 }
             }
+            return { X, Z, SupportY: 0, Support: null, VesselHost: null, OnStandBase: false }
         }
-    }
 
         if (Item.IsFunnel) {
             let BestHost = null
@@ -335,13 +401,14 @@ const Ring = FindRing(0.5)
                 }
             }
             const Ring = FindRing(0.42)
-            if (Ring && (!BestHost || Ring.Dist <= BestHostDist + 0.1)) {
+            if (Ring && (!BestHost || BestHost.OnStandBase || Ring.Dist <= BestHostDist + 0.1)) {
                 return {
                     X: Ring.Eq.Position[0],
                     Z: Ring.Eq.Position[2],
-                    SupportY: Ring.Eq.Position[1] + Ring.Eq.EffectiveSupportHeight - 0.18,
+                    SupportY: this.#StandRingSupportY(Ring.Eq, Item),
                     Support: Ring.Eq,
-                    VesselHost: null
+                    VesselHost: null,
+                    OnStandBase: false
                 }
             }
             if (BestHost) {
@@ -350,7 +417,43 @@ const Ring = FindRing(0.5)
                     Z: BestHost.Position[2],
                     SupportY: BestHost.Position[1] + BestHost.EffectiveHeight - 0.22,
                     Support: null,
-                    VesselHost: BestHost
+                    VesselHost: BestHost,
+                    OnStandBase: false
+                }
+            }
+        }
+
+        let BestStand = null
+        let BestStandDist = Infinity
+        for (const Eq of this.Equipment) {
+            if (Eq.Kind !== "Stand") continue
+            const D = Math.hypot(X - Eq.Position[0], Z - Eq.Position[2])
+            if (D < Eq.EffectiveRadius + 0.42 && D < BestStandDist) {
+                BestStandDist = D
+                BestStand = Eq
+            }
+        }
+
+        if (BestStand) {
+            const Occupant = RingOccupant(BestStand, Item)
+            if (!Occupant) {
+                return {
+                    X: BestStand.Position[0],
+                    Z: BestStand.Position[2],
+                    SupportY: this.#StandRingSupportY(BestStand, Item),
+                    Support: BestStand,
+                    VesselHost: null,
+                    OnStandBase: false
+                }
+            }
+            if (!HasHeaterOnStand(BestStand) && !BaseOccupant(BestStand, Item)) {
+                return {
+                    X: BestStand.Position[0],
+                    Z: BestStand.Position[2],
+                    SupportY: BestStand.Position[1] + 0.074 * BestStand.EffectiveScaleY,
+                    Support: BestStand,
+                    VesselHost: null,
+                    OnStandBase: true
                 }
             }
         }
@@ -358,8 +461,7 @@ const Ring = FindRing(0.5)
         let BestSupport = null
         let BestDist = Infinity
         for (const Eq of this.Equipment) {
-            if (Eq.EffectiveSupportHeight <= 0) continue
-            if (Eq.Kind === "Stand" && RingTaken(Eq, Item)) continue
+            if (Eq.Kind === "Stand" || Eq.EffectiveSupportHeight <= 0) continue
             const D = Math.hypot(X - Eq.Position[0], Z - Eq.Position[2])
             if (D >= Eq.EffectiveRadius + 0.42 || D >= BestDist) continue
             const SupportY = Eq.Position[1] + Eq.EffectiveSupportHeight
@@ -374,19 +476,17 @@ const Ring = FindRing(0.5)
             BestSupport = Eq
         }
         if (BestSupport) {
-            const FinalY = Item.IsFunnel
-                ? BestSupport.Position[1] + BestSupport.EffectiveSupportHeight - 0.18
-                : BestSupport.Position[1] + BestSupport.EffectiveSupportHeight
             return {
                 X: BestSupport.Position[0],
                 Z: BestSupport.Position[2],
-                SupportY: FinalY,
+                SupportY: BestSupport.Position[1] + BestSupport.EffectiveSupportHeight,
                 Support: BestSupport,
-                VesselHost: null
+                VesselHost: null,
+                OnStandBase: false
             }
         }
 
-        return { X, Z, SupportY: 0, Support: null, VesselHost: null }
+        return { X, Z, SupportY: 0, Support: null, VesselHost: null, OnStandBase: false }
     }
 
     #StepEquipment(Dt) {
@@ -406,7 +506,7 @@ const Ring = FindRing(0.5)
             } else {
                 const Snap = this.FindEquipmentSnap(Eq, Eq.Position[0], Eq.Position[2])
                 Eq.Position[0] += (Snap.X - Eq.Position[0]) * Smooth
-                Eq.Position[1] += (0 - Eq.Position[1]) * Smooth
+                Eq.Position[1] += (Snap.SupportY - Eq.Position[1]) * Smooth
                 Eq.Position[2] += (Snap.Z - Eq.Position[2]) * Smooth
             }
             Eq.Position[0] = Math.max(-6.4, Math.min(6.4, Eq.Position[0]))
@@ -419,17 +519,18 @@ const Ring = FindRing(0.5)
         return T * T * (3 - 2 * T)
     }
 
-    #PourAngle(V) {
-        const Total = V.TotalVolume
+    #PourAngle(V, LiquidOnly = false) {
+        const Total = LiquidOnly && V.Liquids.length > 0 ? V.TotalVolume : V.TotalVolume
         if (Total <= 0.05) return V.TotalGasVolume > 0.05 ? 1.3 : 0
+        const StopVol = LiquidOnly && V.Liquids.length > 0 ? V.TotalSolidVolume + 0.12 : 0.25
         let Found = Physics.#PourMaxTilt
-        for (let T = 0.15; T <= Physics.#PourMaxTilt; T += 0.08) {
-            if (Total - this.#RetainedVolume(V, T) > 0.5) {
-                Found = T + 0.1
+        for (let T = 0.12; T <= Physics.#PourMaxTilt; T += 0.06) {
+            if (Total - this.#RetainedVolume(V, T) > StopVol) {
+                Found = T + 0.08
                 break
             }
         }
-        if (V.Liquids.length === 0 && V.Solids.length > 0) Found += 0.65
+        if (!LiquidOnly && V.Liquids.length === 0 && V.Solids.length > 0) Found += 0.65
         return Math.min(Physics.#PourMaxTilt, Found)
     }
 
@@ -455,10 +556,48 @@ const Ring = FindRing(0.5)
         V.Position[0] += (GoalX - V.Position[0]) * Lerp
         V.Position[1] += (GoalY - V.Position[1]) * Lerp
         V.Position[2] += (AnchorZ - V.Position[2]) * Lerp
-        V.TargetTilt = Dir * (Session.Level > 0.001 ? this.#PourAngle(V) : 0)
+
+        if (Session.AutoPour) {
+            const HasMore = Session.LiquidOnly
+                ? V.Liquids.length > 0
+                : (V.Liquids.length > 0 || V.Solids.length > 0 || V.Gases.length > 0)
+            if (!HasMore) {
+                Session.AutoPour = false
+                Session.Level = 0
+                Session.TargetAmount = null
+                if (Session.LiquidOnly && V.Solids.length > 0) Session.StopReason = "LiquidFinished"
+            } else {
+                const TargetLvl = Session.TargetAmount != null ? Math.min(0.55, 0.22 + (Session.DoseTargetEnd - Session.Poured) * 0.03) : 0.55
+                Session.Level += (TargetLvl - Session.Level) * Math.min(1, Dt * 6)
+            }
+        }
+
+        if (Session.Level > 0.001) {
+            const StartAngle = this.#PourAngle(V, Session.LiquidOnly)
+            const Extra = Session.Level * 0.65
+            V.TargetTilt = Dir * Math.min(Physics.#PourMaxTilt, StartAngle * (0.86 + Session.Level * 0.18) + Extra)
+        } else {
+            V.TargetTilt = 0
+        }
+
         Session.UiX = AnchorX - Dir * (Math.max(V.EffectiveBaseRadius, V.EffectiveTopRadius) * 2 + 0.75)
         Session.UiY = T.Position[1] + Math.max(0.6, T.EffectiveHeight * 0.75)
         Session.UiZ = AnchorZ
+    }
+
+    #ComputeThermalCapacity(V) {
+        let Cap = (V.EffectiveCapacity * 0.6 * 2.2) * 0.84
+        for (const L of V.Liquids) {
+            const Chem = globalThis.Chemicals[L.Kind]
+            const SpecificHeat = Chem?.Aqueous || L.Kind === 0 ? 4.18 : 1.8
+            Cap += L.Volume * (L.Density ?? 1.0) * SpecificHeat
+        }
+        for (const S of V.Solids) {
+            const Chem = globalThis.Chemicals[S.Kind]
+            const SpecificHeat = Chem?.Metal ? 0.38 : 0.80
+            Cap += S.Volume * (S.Density ?? 2.5) * SpecificHeat
+        }
+        return Math.max(1.0, Cap)
     }
 
     #StepVessels(Dt) {
@@ -468,17 +607,10 @@ const Ring = FindRing(0.5)
             V.PrevTemperature = V.Temperature
             V.Heating = false
             V.Cooling = false
+            V.MagneticStirring = false
 
-            const HasLiquid = V.TotalLiquidVolume > 0.1
-            let MinBoil = Infinity
-            if (HasLiquid) {
-                for (const L of V.Liquids) {
-                    const Chem = globalThis.Chemicals[L.Kind]
-                    if (!Chem) continue
-                    const EffBoil = this.Chemistry.EffectiveBoilingPoint(Chem, V.Pressure)
-                    if (EffBoil < MinBoil) MinBoil = EffBoil
-                }
-            }
+            const ThermalCap = this.#ComputeThermalCapacity(V)
+            let HeatEnergy = V.Temperature * ThermalCap
 
             for (const Eq of this.Equipment) {
                 if (!Eq.Active) continue
@@ -486,35 +618,60 @@ const Ring = FindRing(0.5)
                 const Dz = V.Position[2] - Eq.Position[2]
                 const Dist = Math.hypot(Dx, Dz)
 
-                if (Eq.Category === "Heater" && Dist < Eq.EffectiveRadius + V.EffectiveBaseRadius * 1.1) {
+                if (Eq.IsStirrer && Dist < Eq.EffectiveRadius * 0.95) {
+                    const Dy = Math.abs(V.Position[1] - (Eq.Position[1] + Eq.EffectiveSupportHeight))
+                    if (Dy < 0.22) {
+                        V.Heating = true
+                        if (Eq.StirActive) V.MagneticStirring = true
+                        HeatEnergy += Eq.TargetTemp * Eq.HeatRate * 35.0 * Dt
+                    }
+                } else if (Eq.Category === "Heater" && !Eq.IsStirrer && Dist < Eq.EffectiveRadius + V.EffectiveBaseRadius * 1.1) {
                     const Dy = V.Position[1] - Eq.Position[1]
                     if (Dy >= -0.05 && Dy <= Eq.EffectiveHeight + 1.8) {
                         V.Heating = true
-                        const CapTemp = HasLiquid && !V.Sealed && Number.isFinite(MinBoil)
-                            ? Math.min(Eq.TargetTemp, MinBoil + 6.0)
-                            : Eq.TargetTemp
-                        if (V.Temperature < CapTemp) {
-                            V.Temperature += (CapTemp - V.Temperature) * Math.min(1, 0.34 * Eq.HeatRate * Dt)
-                        }
+                        HeatEnergy += Eq.TargetTemp * Eq.HeatRate * 45.0 * Dt
                     }
                 } else if (Eq.Category === "Cooler" && Dist < Eq.EffectiveRadius + 0.38) {
                     const Dy = Math.abs(V.Position[1] - (Eq.Position[1] + Eq.EffectiveSupportHeight))
                     if (Dy < 0.38) {
                         V.Cooling = true
-                        V.Temperature += (Eq.TargetTemp - V.Temperature) * Math.min(1, 0.38 * Eq.HeatRate * Dt)
+                        HeatEnergy += (Eq.TargetTemp - V.Temperature) * 45.0 * Dt
                     }
                 }
             }
 
-            if (!V.Heating && !V.Cooling) {
-                V.Temperature += (this.AmbientTemperature - V.Temperature) * Math.min(1, Dt * 0.18)
-            }
+            const SurfaceArea = Math.PI * V.EffectiveBaseRadius * V.EffectiveBaseRadius + 2.0 * Math.PI * V.EffectiveBaseRadius * V.EffectiveHeight
+            const HeatLoss = SurfaceArea * 0.045 * (V.Temperature - this.AmbientTemperature) * Dt
+            HeatEnergy -= HeatLoss
+
+            V.Temperature = HeatEnergy / ThermalCap
 
             if (!V.Sealed && !V.HasBalloon && V.Gases.length > 0) {
+                const TotalFill = (V.TotalVolume + V.TotalGasVolume) / Math.max(1, V.EffectiveCapacity)
+                const Tilted = Math.abs(V.Tilt) > 0.25
                 for (let I = V.Gases.length - 1; I >= 0; I--) {
                     const G = V.Gases[I]
-                    const EscapeRate = G.Density < 1.2 ? 3.4 : 0.8
+                    const IsHeavy = G.Density > 1.4
+                    let EscapeRate = G.Density < 1.2 ? 3.2 : 0.7
+                    if (IsHeavy && !Tilted) {
+                        EscapeRate = TotalFill > 0.88 ? 1.5 : 0.05
+                    } else if (Tilted) {
+                        EscapeRate *= 3.5
+                    }
                     G.Volume -= EscapeRate * Dt
+                    if (IsHeavy && TotalFill > 0.88 && this.Particles && Math.random() < 0.25) {
+                        const Ang = Math.random() * Math.PI * 2
+                        const Rim = V.EffectiveTopRadius * 0.96
+                        this.Particles.EmitVapour(
+                            -1,
+                            V.Position[0] + Math.cos(Ang) * Rim,
+                            V.Position[1] + V.EffectiveHeight + 0.03,
+                            V.Position[2] + Math.sin(Ang) * Rim,
+                            [G.R, G.G, G.B],
+                            0.72,
+                            G.Density
+                        )
+                    }
                     if (G.Volume <= 0.05) V.Gases.splice(I, 1)
                 }
             }
@@ -526,18 +683,18 @@ const Ring = FindRing(0.5)
                 const TargetInf = V.BalloonVolume <= 0.4 ? 0 : Math.pow(Math.min(2.2, V.BalloonVolume / 160), 0.42)
                 V.BalloonInflation += (TargetInf - V.BalloonInflation) * Math.min(1, Dt * 6.0)
 
-let AvgDensity = 1.2
-            if (V.TotalGasVolume > 0.2) {
-                let MassSum = 0
-                for (const G of V.Gases) MassSum += G.Density * G.Volume
-                AvgDensity = MassSum / V.TotalGasVolume
-            }
-            const DroopTarget = AvgDensity < 0.95
-                ? -0.34 * Math.min(1.0, V.BalloonInflation)
-                : AvgDensity > 1.3
-                    ? Math.min(0.32, (AvgDensity - 1.3) * 0.10)
-                    : 0
-            V.BalloonDroop += (DroopTarget - V.BalloonDroop) * Math.min(1, Dt * 4.0)
+                let AvgDensity = 1.2
+                if (V.TotalGasVolume > 0.2) {
+                    let MassSum = 0
+                    for (const G of V.Gases) MassSum += G.Density * G.Volume
+                    AvgDensity = MassSum / V.TotalGasVolume
+                }
+                const DroopTarget = AvgDensity < 0.95
+                    ? -0.34 * Math.min(1.0, V.BalloonInflation)
+                    : AvgDensity > 1.3
+                        ? Math.min(0.32, (AvgDensity - 1.3) * 0.10)
+                        : 0
+                V.BalloonDroop += (DroopTarget - V.BalloonDroop) * Math.min(1, Dt * 4.0)
 
                 const BSpring = 26
                 const BDamp = 4.2
@@ -566,6 +723,16 @@ let AvgDensity = 1.2
                     const PrevK = Math.max(240, V.PrevTemperature + 273.15)
                     const CurrK = Math.max(240, V.Temperature + 273.15)
                     V.Pressure = Math.max(1.0, V.Pressure * (CurrK / PrevK))
+                    const HasLiquid = V.TotalLiquidVolume > 0.1
+                    let MinBoil = Infinity
+                    if (HasLiquid) {
+                        for (const L of V.Liquids) {
+                            const Chem = globalThis.Chemicals[L.Kind]
+                            if (!Chem) continue
+                            const EffBoil = this.Chemistry.EffectiveBoilingPoint(Chem, V.Pressure)
+                            if (EffBoil < MinBoil) MinBoil = EffBoil
+                        }
+                    }
                     if (HasLiquid && Number.isFinite(MinBoil) && V.Temperature >= MinBoil - 2) {
                         V.Pressure += (V.Temperature - (MinBoil - 5)) * 0.024 * Dt
                     }
@@ -585,6 +752,7 @@ let AvgDensity = 1.2
             if (V.Grabbed) {
                 V.ParentVessel = null
                 V.ParentSupport = null
+                V.OnStandBase = false
                 const Snap = this.FindEquipmentSnap(V, V.TargetPos[0], V.TargetPos[2])
                 const HoverY = Math.max(0.65, Snap.SupportY + 0.45)
                 V.Position[0] += (Snap.X - V.Position[0]) * Smooth
@@ -596,12 +764,14 @@ let AvgDensity = 1.2
                 if (Session && Session.Source === V) {
                     V.ParentVessel = null
                     V.ParentSupport = null
+                    V.OnStandBase = false
                     this.#PoseSource(Session, Dt)
                 } else {
                     if (V.ParentVessel && !V.ParentVessel.IsDestroyed) {
                         V.Position[0] = V.ParentVessel.Position[0]
                         V.Position[1] = V.ParentVessel.Position[1] + V.ParentVessel.EffectiveHeight - 0.22
                         V.Position[2] = V.ParentVessel.Position[2]
+                        V.OnStandBase = false
                     } else {
                         const Snap = this.FindEquipmentSnap(V, V.Position[0], V.Position[2])
                         if (V.IsSeparatory && Snap.Support && Snap.Support !== V.ParentSupport) {
@@ -609,6 +779,7 @@ let AvgDensity = 1.2
                         }
                         V.ParentVessel = Snap.VesselHost
                         V.ParentSupport = Snap.Support
+                        V.OnStandBase = !!Snap.OnStandBase
                         V.Position[0] += (Snap.X - V.Position[0]) * Smooth
                         V.Position[1] += (Snap.SupportY - V.Position[1]) * Smooth
                         V.Position[2] += (Snap.Z - V.Position[2]) * Smooth
@@ -630,8 +801,8 @@ let AvgDensity = 1.2
                 const Repose = 0.62
                 let Pb = V.PowderBeta ?? 0
                 Pb = Math.max(V.Tilt - Repose, Math.min(V.Tilt + Repose, Pb))
-                if (Math.abs(V.Tilt) < 0.25 || V.Grabbed || V.Stirring) {
-                    Pb += (V.Tilt - Pb) * Math.min(1, Dt * (V.Grabbed || V.Stirring ? 2.0 : 0.35))
+                if (Math.abs(V.Tilt) < 0.25 || V.Grabbed || V.Stirring || V.MagneticStirring) {
+                    Pb += (V.Tilt - Pb) * Math.min(1, Dt * (V.Grabbed || V.Stirring || V.MagneticStirring ? 2.0 : 0.35))
                 }
                 V.PowderBeta = Pb
             }
@@ -643,8 +814,17 @@ let AvgDensity = 1.2
             V.SloshX = Math.max(-0.45, Math.min(0.45, V.SloshX + V.SloshVx * Dt))
             V.SloshZ = Math.max(-0.45, Math.min(0.45, V.SloshZ + V.SloshVz * Dt))
 
-            if (V.Stirring) {
+            const IntSpring = 9.5 / EffR
+            const IntDamp = 3.2
+            V.InternalSloshVx += (-IntSpring * (V.InternalSloshX - V.SloshX * 0.68) - IntDamp * V.InternalSloshVx) * Dt
+            V.InternalSloshVz += (-IntSpring * (V.InternalSloshZ - V.SloshZ * 0.68) - IntDamp * V.InternalSloshVz) * Dt
+            V.InternalSloshX = Math.max(-0.40, Math.min(0.40, V.InternalSloshX + V.InternalSloshVx * Dt))
+            V.InternalSloshZ = Math.max(-0.40, Math.min(0.40, V.InternalSloshZ + V.InternalSloshVz * Dt))
+
+            if (V.Stirring || V.MagneticStirring) {
                 V.SwirlOmega += (9.5 - V.SwirlOmega) * Math.min(1, Dt * 4.5)
+                if (V.MagneticStirring) V.StirBarAngle = (V.StirBarAngle + 14.0 * Dt) % (Math.PI * 2)
+                const HasLiquid = V.TotalLiquidVolume > 0.1
                 if (HasLiquid && Math.random() < 7.0 * Dt) {
                     V.AddRipple((Math.random() - 0.5) * 0.35, (Math.random() - 0.5) * 0.35, 0.008, this.Time)
                 }
@@ -1135,6 +1315,30 @@ let AvgDensity = 1.2
         }
     }
 
+    #DetectContainingVessel(Obj, Hull) {
+        const W = Hull.World
+        let BestId = -1
+        let BestCount = 0
+        for (const V of this.Vessels) {
+            if (V.IsDestroyed) continue
+            const Profile = Physics.#GetProfile(V)
+            const TopY = V.Position[1] + V.EffectiveHeight + 0.06
+            const BotY = V.Position[1]
+            let Count = 0
+            for (let I = 0; I < Hull.Count; I++) {
+                const Wy = W[I * 3 + 1]
+                if (Wy < BotY || Wy > TopY) continue
+                const Horiz = Math.hypot(W[I * 3] - V.Position[0], W[I * 3 + 2] - V.Position[2])
+                if (Horiz < Physics.#InnerRadiusAt(Profile, Wy - V.Position[1]) + 0.02) Count++
+            }
+            if (Count > BestCount) {
+                BestCount = Count
+                BestId = V.Id
+            }
+        }
+        Obj.ContainingVesselId = BestId
+    }
+
     #LiquidPass(Obj, Hull, SubDt, ApplyForces) {
         const W = Hull.World
         let BestVessel = null
@@ -1358,6 +1562,7 @@ let AvgDensity = 1.2
                         }
                     }
                 }
+                this.#DetectContainingVessel(Obj, Hull)
                 this.#LiquidPass(Obj, Hull, Dt, false)
                 continue
             }
@@ -1439,6 +1644,7 @@ let AvgDensity = 1.2
                 Obj.Position[2] += Math.max(-0.08, Math.min(0.08, Corr[2]))
 
                 this.#UpdateHullWorld(Obj, Entry.Hull)
+                this.#DetectContainingVessel(Obj, Entry.Hull)
                 this.#LiquidPass(Obj, Entry.Hull, SubDt, true)
 
                 if (Obj.ContactNum > 0 && Obj.SubmergedVesselId === -1) {
@@ -1478,20 +1684,34 @@ let AvgDensity = 1.2
             if (Obj.IgniteTimer > 0) Obj.IgniteTimer = Math.max(0, Obj.IgniteTimer - Dt)
             Obj.WetMemory = Math.max(0, Obj.WetMemory - Dt * 0.08)
 
+            const Hull = Physics.#GetHull(Obj)
             let Heated = false
             for (const Eq of this.Equipment) {
                 if (!Eq.Active || Eq.Category !== "Heater") continue
-                const D = Math.hypot(Obj.Position[0] - Eq.Position[0], Obj.Position[2] - Eq.Position[2])
-                if (D < Eq.EffectiveRadius + 0.45) {
-                    const LowY = Obj.Position[1]
-                    if (LowY >= Eq.Position[1] + 0.05 && LowY <= Eq.Position[1] + Eq.EffectiveHeight + 0.95) {
+                const MaxFlameY = Eq.Position[1] + Eq.EffectiveHeight + (Eq.IsStirrer ? 0.35 : 1.05)
+                const MinFlameY = Eq.Position[1] + 0.05
+                for (let I = 0; I < Hull.Count; I++) {
+                    const Wx = Hull.World[I * 3]
+                    const Wy = Hull.World[I * 3 + 1]
+                    const Wz = Hull.World[I * 3 + 2]
+                    const D = Math.hypot(Wx - Eq.Position[0], Wz - Eq.Position[2])
+                    if (D < Eq.EffectiveRadius + 0.38 && Wy >= MinFlameY && Wy <= MaxFlameY) {
                         Heated = true
                         Obj.Temperature += (Eq.TargetTemp - Obj.Temperature) * Math.min(1, 0.55 * Eq.HeatRate * Dt)
+                        break
                     }
                 }
             }
 
-            if (!Heated && Obj.SubmergedVesselId === -1 && !Obj.Burning) {
+            const HostId = Obj.SubmergedVesselId !== -1 ? Obj.SubmergedVesselId : Obj.ContainingVesselId
+            const HostV = HostId !== -1 ? this.VesselMap.get(HostId) : null
+            if (HostV && !HostV.IsDestroyed) {
+                const Diff = HostV.Temperature - Obj.Temperature
+                Obj.Temperature += Diff * Math.min(1, Dt * 1.8)
+                if (Obj.Temperature > HostV.Temperature) {
+                    HostV.Temperature += (Obj.Temperature - HostV.Temperature) * Math.min(1, Dt * 0.25)
+                }
+            } else if (!Heated && !Obj.Burning) {
                 Obj.Temperature += (this.AmbientTemperature - Obj.Temperature) * Math.min(1, Dt * 0.25)
             }
         }
@@ -1514,7 +1734,8 @@ let AvgDensity = 1.2
 
         let Source = null
         for (const V of this.Vessels) {
-            if (V.Grabbed && !V.IsDestroyed && !V.IsFunnel && !V.IsSeparatory) {
+            if (V.Grabbed && !V.IsDestroyed && !V.IsSeparatory) {
+                if (V.IsFunnel && !V.HasFilter) continue
                 Source = V
                 break
             }
@@ -1627,13 +1848,31 @@ let AvgDensity = 1.2
         Session.Age += Dt
         Session.Flow = 0
         let Dest = Target
-        if (Target.IsFunnel) Dest = this.FunnelDestination(Target) ?? Target
+        if (Target.IsFunnel && !Target.HasFilter) Dest = this.FunnelDestination(Target) ?? Target
         Session.Dest = Dest
         if (Source.Sealed || Source.HasBalloon || Dest.Sealed || Dest.HasBalloon) return
 
         const Dir = Session.Dir
         const Theta = Math.max(0, Source.Tilt * Dir)
         if (Theta < 0.03 || Session.Age < 0.35 || Session.Level < 0.01) return
+
+        if (Session.LiquidOnly && Source.Liquids.length === 0) {
+            Session.Level = 0
+            Session.AutoPour = false
+            Session.TargetAmount = null
+            Session.StopReason = "LiquidFinished"
+            Source.TargetTilt = 0
+            return
+        }
+
+        if (Dest.RemainingCapacity <= 0.05 && (Source.Liquids.length > 0 || Source.Solids.length > 0)) {
+            Session.Level = 0
+            Session.AutoPour = false
+            Session.TargetAmount = null
+            Session.StopReason = "TargetFull"
+            Source.TargetTilt = 0
+            return
+        }
 
         const EffH = Source.EffectiveHeight
         const Pivot = EffH * 0.45
@@ -1651,13 +1890,14 @@ let AvgDensity = 1.2
         let IsSolid = false
         let IsGas = false
         const Room = Dest.RemainingCapacity
+        const DoseRemaining = Session.TargetAmount != null ? Math.max(0, Session.DoseTargetEnd - Session.Poured) : Infinity
 
         if (Source.Liquids.length > 0) {
             const Layout = Source.GetLayerLayout()
             const Top = Layout.LiquidLayers[Layout.LiquidLayers.length - 1].Liquid
             const Excess = Source.TotalVolume - this.#RetainedVolume(Source, Theta)
-            if (Excess > 0.04 && Room > 0.02) {
-                const Want = Math.min(Dt * Session.Level * 40, Excess, Top.Volume, Room)
+            if (Excess > 0.01 && Room > 0.02 && DoseRemaining > 0.005) {
+                const Want = Math.min(Dt * Session.Level * 38, Excess, Top.Volume, Room, DoseRemaining)
                 R = Top.R
                 G = Top.G
                 B = Top.B
@@ -1667,12 +1907,12 @@ let AvgDensity = 1.2
                     if (Index !== -1) Source.Liquids.splice(Index, 1)
                 }
             }
-        } else if (Source.Solids.length > 0) {
+        } else if (!Session.LiquidOnly && Source.Solids.length > 0) {
             const Top = Source.Solids[Source.Solids.length - 1]
             const BetaP = Math.max(0, (Source.PowderBeta ?? 0) * Dir)
             const Excess = Source.TotalSolidVolume - this.#RetainedVolume(Source, BetaP)
-            if (Excess > 0.04 && Room > 0.02) {
-                const Want = Math.min(Dt * Session.Level * 25, Excess, Top.Volume, Room)
+            if (Excess > 0.04 && Room > 0.02 && DoseRemaining > 0.005) {
+                const Want = Math.min(Dt * Session.Level * 25, Excess, Top.Volume, Room, DoseRemaining)
                 R = Top.R
                 G = Top.G
                 B = Top.B
@@ -1693,7 +1933,7 @@ let AvgDensity = 1.2
             }
         }
 
-        if (Amt <= 0.001 && Source.Gases.length > 0 && Theta > 0.9) {
+        if (Amt <= 0.001 && !Session.LiquidOnly && Source.Gases.length > 0 && Theta > 0.9) {
             const Top = Source.Gases[Source.Gases.length - 1]
             const Want = Math.min(Top.Volume, 40 * Dt * Session.Level * Math.min(1, (Theta - 0.9) / 0.5))
             const Added = this.Chemistry.AddGas(Dest, Top.Kind, Want)
@@ -1712,6 +1952,14 @@ let AvgDensity = 1.2
             }
         }
 
+        if (Session.LiquidOnly && Source.Liquids.length === 0) {
+            Session.Level = 0
+            Session.AutoPour = false
+            Session.TargetAmount = null
+            Session.StopReason = "LiquidFinished"
+            Source.TargetTilt = 0
+        }
+
         if (Amt <= 0.001) return
 
         if (!IsGas) {
@@ -1725,6 +1973,14 @@ let AvgDensity = 1.2
 
         Session.Poured += Amt
         Session.Flow = Amt / Math.max(Dt, 1e-4)
+
+        if (Session.TargetAmount != null && Session.Poured >= Session.DoseTargetEnd - 0.01) {
+            Session.Level = 0
+            Session.AutoPour = false
+            Session.TargetAmount = null
+            Session.StopReason = "DoseReached"
+            Source.TargetTilt = 0
+        }
 
         const DestLayout = Dest.GetLayerLayout()
         const SurfaceT = DestLayout.HasLiquid ? DestLayout.LiquidTopT : Math.max(0.05, DestLayout.SolidTopT)
@@ -1766,7 +2022,7 @@ let AvgDensity = 1.2
         for (const Other of this.Vessels) {
             if (Other === Funnel || Other.IsFunnel || Other.IsDestroyed || Other.Position[1] >= Funnel.Position[1] - 0.02) continue
             const D = Math.hypot(Other.Position[0] - Funnel.Position[0], Other.Position[2] - Funnel.Position[2])
-            if (D < Other.EffectiveTopRadius + 0.15 && D < BestDist) {
+            if (D < Other.EffectiveTopRadius + 0.18 && D < BestDist) {
                 BestDist = D
                 Best = Other
             }
@@ -1859,7 +2115,8 @@ let AvgDensity = 1.2
             }
         }
         if (!Best) return null
-        const Dest = Best.IsFunnel ? (this.FunnelDestination(Best) ?? Best) : Best
+        const Bypass = Best.IsFunnel && !Best.HasFilter
+        const Dest = Bypass ? (this.FunnelDestination(Best) ?? Best) : Best
         const Layout = Dest.GetLayerLayout()
         const SurfaceT = Layout.HasLiquid ? Layout.LiquidTopT : Math.max(0.03, Layout.SolidTopT)
         return { Dest, LandY: Math.min(Tip[1] - 0.02, Dest.Position[1] + SurfaceT * Dest.EffectiveHeight) }
@@ -1936,6 +2193,37 @@ let AvgDensity = 1.2
         }
     }
 
+    #StepFiltration(Dt) {
+        for (const V of this.Vessels) {
+            if (V.IsDestroyed || !V.IsFunnel || !V.HasFilter) continue
+            if (V.Grabbed || V.Sealed || V.HasBalloon || V.Liquids.length === 0) {
+                V.FilterAcc = 0
+                continue
+            }
+            const Dest = this.FunnelDestination(V)
+            if (!Dest || Dest.IsDestroyed || Dest.Sealed || Dest.HasBalloon || Dest.RemainingCapacity <= 0.05) {
+                V.FilterAcc = 0
+                continue
+            }
+            const CakeResist = 1 / (1 + V.TotalSolidVolume * 0.06)
+            const BaseRate = V.IsFilter ? 14.0 : 10.5
+            const Flow = Math.min(Dest.RemainingCapacity, V.TotalLiquidVolume, BaseRate * CakeResist * Dt)
+            if (Flow <= 0.0005) continue
+            const Tip = [V.Position[0], V.Position[1] + 0.02 * V.EffectiveScaleY, V.Position[2]]
+            const Layout = Dest.GetLayerLayout()
+            const SurfaceT = Layout.HasLiquid ? Layout.LiquidTopT : Math.max(0.03, Layout.SolidTopT)
+            const Target = { Dest, LandY: Math.min(Tip[1] - 0.02, Dest.Position[1] + SurfaceT * Dest.EffectiveHeight) }
+            const DropMl = 0.25
+            V.FilterAcc += Flow
+            let Emitted = 0
+            while (V.FilterAcc >= DropMl && Emitted < 4 && V.Liquids.length > 0) {
+                V.FilterAcc -= DropMl
+                this.#EmitValveDrop(V, Tip, Target, Math.min(DropMl, V.TotalLiquidVolume), 0.028, true)
+                Emitted++
+            }
+        }
+    }
+
     #StepEffects(Dt) {
         this.Particles.Step(Dt)
     }
@@ -1950,6 +2238,7 @@ let AvgDensity = 1.2
         this.#StepSolidObjects(ScaledDt)
         this.#StepPourSession(ScaledDt)
         this.#StepSeparatory(ScaledDt)
+        this.#StepFiltration(ScaledDt)
         this.#StepEffects(ScaledDt)
         this.Chemistry.Tick(ScaledDt)
     }

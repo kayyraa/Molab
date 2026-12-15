@@ -280,13 +280,14 @@ globalThis.Mat4 = class Mat4 {
     }
 }
 
-globalThis.ShapeIds = { Cylinder: 0, Conical: 1, Round: 2, Tube: 3, Dish: 4, Watch: 5, Bottle: 6, Funnel: 7, Separatory: 8 }
+globalThis.ShapeIds = { Cylinder: 0, Conical: 1, Round: 2, Tube: 3, Dish: 4, Watch: 5, Bottle: 6, Funnel: 7, Separatory: 8, Buchner: 9 }
 globalThis.EquipTypes = {
     BunsenBurner: 0,
     SpiritLamp: 1,
     Tripod: 4,
     IceBath: 5,
-    Stand: 6
+    Stand: 6,
+    HotPlate: 7
 }
 globalThis.CamFixedPitch = 0.44
 globalThis.CamMinDist = 3.5

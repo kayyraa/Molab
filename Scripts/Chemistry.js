@@ -25,21 +25,26 @@ globalThis.Chemistry = class Chemistry {
             this.CarbonateAcidRule,
             this.ThiosulfateAcidRule,
             this.PermanganateRedoxRule,
+            this.AquaRegiaRule,
+            this.GoldReductionRule,
             this.HalogenDisplacementRule,
             this.PrecipitationRule,
             this.MetalAcidRule,
             this.AmphotericBaseRule,
             this.DecompositionRule,
-            this.ThermalDecompositionRule,
-            this.CondensationRule,
-            this.SublimationRule,
             this.DisplacementRule,
             this.BasicOxideAcidRule,
             this.LimewaterRule,
             this.DehydrationRule,
-            this.ThermiteRule,
             this.SulfideRule,
             this.GasAbsorptionRule
+        ]
+
+        this.DryRules = [
+            this.ThermalDecompositionRule,
+            this.CondensationRule,
+            this.SublimationRule,
+            this.ThermiteRule
         ]
     }
 
@@ -181,10 +186,33 @@ globalThis.Chemistry = class Chemistry {
         Vessel.IgniteTimer = 0
     }
 
+    FlashVaporizeVessel(Vessel) {
+        if (!Vessel || Vessel.IsDestroyed) return
+        const UnderPressure = Vessel.Pressure > 1.2 || Vessel.Sealed || Vessel.HasBalloon
+        for (let I = Vessel.Liquids.length - 1; I >= 0; I--) {
+            const L = Vessel.Liquids[I]
+            const Chem = globalThis.Chemicals[L.Kind]
+            if (!Chem) continue
+            const IsWaterLike = L.Kind === this.Water || this.Aqueous.has(L.Kind)
+            const VaporKind = IsWaterLike ? this.Steam : (Chem.VaporKey ? this[Chem.VaporKey] : -1)
+            const ShouldFlash = UnderPressure || Vessel.Temperature >= (Chem.Boil ?? 100)
+            if (VaporKind >= 0 && ShouldFlash) {
+                const Vol = L.Volume
+                L.Volume = 0
+                this.AddGas(Vessel, VaporKind, Vol * 140)
+            }
+        }
+        Vessel.Liquids = Vessel.Liquids.filter(Item => Item.Volume > 0.05)
+    }
+
     ShatterVessel(Vessel) {
         if (!Vessel || Vessel.IsDestroyed) return
+        this.FlashVaporizeVessel(Vessel)
         const P = this.Physics
-        if (P.Particles) P.Particles.EmitGlassShatter(Vessel)
+        if (P.Particles) {
+            P.Particles.EmitGlassShatter(Vessel)
+            P.Particles.EmitFluidExplosionSplatter(Vessel, 2.5)
+        }
         P.RemoveVessel(Vessel)
     }
 
@@ -257,7 +285,7 @@ globalThis.Chemistry = class Chemistry {
         Target.GrainSize = Math.min(Target.GrainSize ?? 0, 0)
     }
 
-    AddChemical(Vessel, Compound, VolumeMl) {
+    AddChemical(Vessel, Compound, VolumeMl, ForceSolid = false) {
         if (!Vessel || Vessel.IsDestroyed) return 0
         const Kind = globalThis.Chemicals.findIndex(Item => Item.Key === Compound.Key || Item.Name === Compound.Name)
         if (Kind < 0) return 0
@@ -269,7 +297,7 @@ globalThis.Chemistry = class Chemistry {
         if (Room <= 0.02) return 0
         const Added = Math.min(VolumeMl, Room)
         const MeltPt = Compound.Melt
-        const AsLiquid = Compound.State === "Liquid" || (Compound.State === "Particle" && MeltPt != null && Vessel.Temperature >= MeltPt - 0.5)
+        const AsLiquid = !ForceSolid && (Compound.State === "Liquid" || (Compound.State === "Particle" && MeltPt != null && Vessel.Temperature >= MeltPt - 0.5))
 
         if (AsLiquid) {
             const IsAq = this.Aqueous.has(Kind)
@@ -291,7 +319,11 @@ globalThis.Chemistry = class Chemistry {
             Target.Volume += Added
             if (IsAq) {
                 if (!Target.Ions) Target.Ions = {}
-                if (Compound.Key !== "Water") {
+                if (Compound.IsAquaRegia) {
+                    Target.Ions["H+"] = (Target.Ions["H+"] || 0) + Added * 0.64
+                    Target.Ions["Cl-"] = (Target.Ions["Cl-"] || 0) + Added * 0.48
+                    Target.Ions["NO3-"] = (Target.Ions["NO3-"] || 0) + Added * 0.16
+                } else if (Compound.Key !== "Water") {
                     if (Compound.Cation) Target.Ions[Compound.Cation] = (Target.Ions[Compound.Cation] || 0) + Added * 0.16
                     if (Compound.Anion) Target.Ions[Compound.Anion] = (Target.Ions[Compound.Anion] || 0) + Added * 0.16
                     if (Compound.AcidStrength) Target.Ions["H+"] = (Target.Ions["H+"] || 0) + Added * 0.16 * Compound.AcidStrength
@@ -303,7 +335,7 @@ globalThis.Chemistry = class Chemistry {
                 this.UpdateAqueousAppearance(Target)
             }
         } else {
-            const Grain = Compound.GrainSize != null ? Compound.GrainSize : (Compound.Metal ? 2 : Compound.SolubleSalt ? 0 : 1)
+            const Grain = ForceSolid ? 0 : (Compound.GrainSize != null ? Compound.GrainSize : (Compound.Metal ? 2 : Compound.SolubleSalt ? 0 : 1))
             let Target = Vessel.Solids.find(S => S.Kind === Kind)
             if (Target) {
                 const Total = Target.Volume + Added
@@ -354,6 +386,9 @@ globalThis.Chemistry = class Chemistry {
         const ChromFrac = GetFrac("CrO4_2-", 16)
         const CobaltFrac = GetFrac("Co2+", 14)
         const BloodFrac = GetFrac("FeSCN2+", 20)
+        const GoldFrac = GetFrac("Au3+", 16)
+        const PtFrac = GetFrac("Pt4+", 14)
+        const I2TintFrac = GetFrac("I2Tint", 10)
         const IndicatorAmt = Ions["Indicator"] || 0
         const BtbAmt = Ions["BtbIndicator"] || 0
         const HNet = (Ions["H+"] || 0) - (Ions["OH-"] || 0)
@@ -363,15 +398,18 @@ globalThis.Chemistry = class Chemistry {
         R += (0.12 - R) * CopperFrac; G += (0.58 - G) * CopperFrac; B += (0.96 - B) * CopperFrac
         R += (0.88 - R) * Iron3Frac; G += (0.62 - G) * Iron3Frac; B += (0.14 - B) * Iron3Frac
         R += (0.58 - R) * Iron2Frac; G += (0.82 - G) * Iron2Frac; B += (0.68 - B) * Iron2Frac
-        R += (0.16 - R) * NickelFrac; G += (0.78 - G) * NickelFrac; B += (0.44 - B) * NickelFrac
-        R += (0.12 - R) * Chrom3Frac; G += (0.56 - G) * Chrom3Frac; B += (0.34 - B) * Chrom3Frac
-        R += (0.96 - R) * DichromFrac; G += (0.38 - G) * DichromFrac; B += (0.04 - B) * DichromFrac
-        R += (0.98 - R) * ChromFrac; G += (0.86 - G) * ChromFrac; B += (0.10 - B) * ChromFrac
-        R += (0.92 - R) * CobaltFrac; G += (0.44 - G) * CobaltFrac; B += (0.60 - B) * CobaltFrac
-        R += (0.08 - R) * CuNh3Frac; G += (0.16 - G) * CuNh3Frac; B += (0.82 - B) * CuNh3Frac
+        R += (0.16 - R) * NickelFrac; G += (0.78 - G) * NickelFrac; B += (0.44 - G) * NickelFrac
+        R += (0.12 - R) * Chrom3Frac; G += (0.56 - G) * Chrom3Frac; B += (0.34 - G) * Chrom3Frac
+        R += (0.96 - R) * DichromFrac; G += (0.38 - G) * DichromFrac; B += (0.04 - G) * DichromFrac
+        R += (0.98 - R) * ChromFrac; G += (0.86 - G) * ChromFrac; B += (0.10 - G) * ChromFrac
+        R += (0.92 - R) * CobaltFrac; G += (0.44 - G) * CobaltFrac; B += (0.60 - G) * CobaltFrac
+        R += (0.08 - R) * CuNh3Frac; G += (0.16 - G) * CuNh3Frac; B += (0.82 - G) * CuNh3Frac
         R += (0.66 - R) * BloodFrac; G += (0.04 - G) * BloodFrac; B += (0.04 - G) * BloodFrac
         R += (0.96 - R) * PinkFrac; G += (0.16 - G) * PinkFrac; B += (0.68 - B) * PinkFrac
-        R += (0.74 - R) * PurpleFrac; G += (0.10 - G) * PurpleFrac; B += (0.72 - B) * PurpleFrac
+        R += (0.74 - R) * PurpleFrac; G += (0.10 - R) * PurpleFrac; B += (0.72 - B) * PurpleFrac
+        R += (0.98 - R) * GoldFrac; G += (0.78 - G) * GoldFrac; B += (0.08 - G) * GoldFrac
+        R += (0.92 - R) * PtFrac; G += (0.42 - G) * PtFrac; B += (0.10 - G) * PtFrac
+        R += (0.88 - R) * I2TintFrac; G += (0.58 - G) * I2TintFrac; B += (0.16 - G) * I2TintFrac
 
         let BtbFrac = 0
         if (BtbAmt > 0.02) {
@@ -390,7 +428,7 @@ globalThis.Chemistry = class Chemistry {
         Layer.R = R
         Layer.G = G
         Layer.B = B
-        Layer.Transparency = 0.88 - Math.max(CopperFrac * 0.20, PurpleFrac * 0.44, Iron3Frac * 0.32, PinkFrac * 0.30, BloodFrac * 0.50, CuNh3Frac * 0.42, DichromFrac * 0.35, BtbFrac * 0.25)
+        Layer.Transparency = 0.88 - Math.max(CopperFrac * 0.20, PurpleFrac * 0.44, Iron3Frac * 0.32, PinkFrac * 0.30, BloodFrac * 0.50, CuNh3Frac * 0.42, DichromFrac * 0.35, BtbFrac * 0.25, GoldFrac * 0.28, PtFrac * 0.30)
         let IonSum = 0
         for (const Key in Ions) IonSum += Ions[Key]
         Layer.Density = 1.0 + Math.min(0.65, (IonSum / Vol) * 0.85)
@@ -480,7 +518,8 @@ globalThis.Chemistry = class Chemistry {
             const S = V.Solids[I]
             const Chem = globalThis.Chemicals[S.Kind]
             if (!Chem) continue
-            const CanDissolve = Chem.SolubleSalt || Chem.Indicator || Chem.BtbIndicator || Chem.WaterSlake || Chem.Hydratable
+            const IsSoap = Chem.Key === "Soap"
+            const CanDissolve = Chem.SolubleSalt || Chem.Indicator || Chem.BtbIndicator || Chem.WaterSlake || Chem.Hydratable || IsSoap
             if (!CanDissolve) continue
 
             const Sol = Chem.WaterSlake ? 4.0 : (Chem.Solubility ?? 0.5)
@@ -499,6 +538,7 @@ globalThis.Chemistry = class Chemistry {
             if (Chem.AcidStrength) Aq.Ions["H+"] = (Aq.Ions["H+"] || 0) + Amt * 0.16 * Chem.AcidStrength
             if (Chem.Indicator) Aq.Ions["Indicator"] = (Aq.Ions["Indicator"] || 0) + Amt * 0.35
             if (Chem.BtbIndicator) Aq.Ions["BtbIndicator"] = (Aq.Ions["BtbIndicator"] || 0) + Amt * 0.35
+            if (IsSoap) Aq.Ions["Surfactant"] = (Aq.Ions["Surfactant"] || 0) + Amt * 0.35
 
             if (Chem.WaterSlake) {
                 Aq.Ions["Ca2+"] = (Aq.Ions["Ca2+"] || 0) + Amt * 0.16
@@ -701,6 +741,57 @@ globalThis.Chemistry = class Chemistry {
         return false
     }
 
+    AquaRegiaRule(V, Aq, EffDt, Dt) {
+        const H = Aq.Ions["H+"] || 0
+        const No3 = Aq.Ions["NO3-"] || 0
+        const Cl = Aq.Ions["Cl-"] || 0
+        if (H < 0.18 || No3 < 0.04 || Cl < 0.12) return false
+        let Reacted = false
+        for (let I = V.Solids.length - 1; I >= 0; I--) {
+            const S = V.Solids[I]
+            if (S.Kind !== this.GoldMetal && S.Kind !== this.PlatinumMetal) continue
+            const Amt = Math.min(S.Volume, H * 0.25, No3 * 0.8, Cl * 0.25, 3.2 * EffDt)
+            if (Amt <= 0.005) continue
+            S.Volume -= Amt
+            Aq.Ions["H+"] -= Amt * 0.7
+            Aq.Ions["NO3-"] -= Amt * 0.25
+            Aq.Ions["Cl-"] -= Amt * 0.85
+            if (S.Kind === this.GoldMetal) {
+                Aq.Ions["Au3+"] = (Aq.Ions["Au3+"] || 0) + Amt * 0.55
+                this.AddGas(V, this.NitricOxide, Amt * 1.4)
+                this.Fizz(V, 2, [0.96, 0.78, 0.18])
+                this.SetEquation("Au + HNO₃ + 4HCl = HAuCl₄ + NO↑ + 2H₂O  (Gold Dissolution)")
+            } else {
+                Aq.Ions["Pt4+"] = (Aq.Ions["Pt4+"] || 0) + Amt * 0.50
+                this.AddGas(V, this.NitricOxide, Amt * 1.3)
+                this.Fizz(V, 2, [0.92, 0.48, 0.16])
+                this.SetEquation("3Pt + 4HNO₃ + 18HCl = 3H₂PtCl₆ + 4NO↑ + 8H₂O")
+            }
+            V.Temperature = Math.min(115, V.Temperature + 6 * Dt)
+            Reacted = true
+            if (S.Volume <= 0.08) V.Solids.splice(I, 1)
+        }
+        return Reacted
+    }
+
+    GoldReductionRule(V, Aq, EffDt, Dt) {
+        const Au = Aq.Ions["Au3+"] || 0
+        if (Au < 0.03) return false
+        const Fe2 = Aq.Ions["Fe2+"] || 0
+        if (Fe2 > 0.04) {
+            const Amt = Math.min(Au, Fe2 * 0.33, 2.8 * EffDt)
+            if (Amt > 0.005) {
+                Aq.Ions["Au3+"] -= Amt
+                Aq.Ions["Fe2+"] -= Amt * 3
+                Aq.Ions["Fe3+"] = (Aq.Ions["Fe3+"] || 0) + Amt * 3
+                this.AddSolidProduct(V, ["Au"], Amt * 0.9, 0.96, 0.78, 0.22, 0.22, 1.0, this.GoldMetal)
+                this.SetEquation("AuCl₄⁻ + 3Fe²⁺ = Au↓ + 3Fe³⁺ + 4Cl⁻  (Gold Recovery)")
+                return true
+            }
+        }
+        return false
+    }
+
     HalogenDisplacementRule(V, Aq, EffDt, Dt) {
         const Cl2Gas = this.GasOf(V, this.Cl2)
         const BromineLiq = V.Liquids.find(L => L.Kind === this.Bromine)
@@ -821,17 +912,32 @@ globalThis.Chemistry = class Chemistry {
 
     DecompositionRule(V, Aq, EffDt, Dt) {
         const Peroxide = Aq.Ions["O2_2-"] || 0
-        if (Peroxide > 0.15 && (V.Temperature > 65 || V.Solids.some(S => S.Kind === this.Mno2Solid))) {
-            const HasCat = V.Solids.some(S => S.Kind === this.Mno2Solid)
-            const Decomp = Math.min(Peroxide, (HasCat ? 18 : 6) * EffDt)
-            Aq.Ions["O2_2-"] -= Decomp
-            V.Temperature = Math.min(110, V.Temperature + (HasCat ? 14 : 6) * Dt)
-            this.AddGas(V, this.O2, Decomp * 1.45)
-            this.Fizz(V, HasCat ? 4 : 2)
-            this.SetEquation("2H₂O₂ =(MnO₂)= 2H₂O + O₂↑")
-            return true
-        }
-        return false
+        if (Peroxide <= 0.06) return false
+        const HasMnO2 = V.Solids.some(S => S.Kind === this.Mno2Solid)
+        const HasYeast = V.Solids.some(S => S.Kind === this.Yeast)
+        const HasIodide = (Aq.Ions["I-"] || 0) > 0.02
+        const HasPermanganate = (Aq.Ions["MnO4-"] || 0) > 0.02
+        const HasIron3 = (Aq.Ions["Fe3+"] || 0) > 0.05
+        const HasCatalystObj = this.Physics.SolidObjects.some(Obj =>
+            !Obj.IsDestroyed && Obj.SubmergedVesselId === V.Id &&
+            (globalThis.Chemicals[Obj.Kind]?.Catalyst || globalThis.Chemicals[Obj.Kind]?.Key === "Mno2Solid")
+        )
+        if (V.Temperature <= 65 && !HasMnO2 && !HasYeast && !HasIodide && !HasPermanganate && !HasIron3 && !HasCatalystObj) return false
+
+        const CatFactor = HasIodide ? 2.15 : HasMnO2 ? 1.85 : HasYeast ? 1.65 : HasPermanganate ? 1.6 : HasCatalystObj ? 1.15 : HasIron3 ? 0.85 : 0.45
+        const Decomp = Math.min(Peroxide, 14 * CatFactor * EffDt)
+        Aq.Ions["O2_2-"] -= Decomp
+        if (HasIodide) Aq.Ions["I2Tint"] = Math.min(0.45, (Aq.Ions["I2Tint"] || 0) + Decomp * 0.025)
+        this.AddChemical(V, globalThis.Chemicals[this.Water], Decomp * 0.58)
+        this.AddGas(V, this.O2, Decomp * 4.8)
+        V.Temperature = Math.min(108, V.Temperature + (CatFactor > 1 ? 26 : 8) * Dt)
+        this.Fizz(V, CatFactor > 1 ? 5 : 2)
+        if (HasYeast) this.SetEquation("2H₂O₂ =(Catalase)= 2H₂O + O₂↑  (Elephant's Toothpaste)")
+        else if (HasIodide) this.SetEquation("2H₂O₂ =(I⁻)= 2H₂O + O₂↑  (Elephant's Toothpaste)")
+        else if (HasMnO2) this.SetEquation("2H₂O₂ =(MnO₂)= 2H₂O + O₂↑")
+        else if (HasPermanganate) this.SetEquation("2H₂O₂ =(MnO₄⁻)= 2H₂O + O₂↑")
+        else this.SetEquation("2H₂O₂ = 2H₂O + O₂↑")
+        return true
     }
 
     ThermalDecompositionRule(V, Aq, EffDt, Dt) {
@@ -873,29 +979,89 @@ globalThis.Chemistry = class Chemistry {
                     Reacted = true
                     if (S.Volume <= 0.12) V.Solids.splice(I, 1)
                 }
+            } else if (Chem.Key === "AmmoniumDichromate" && V.Temperature >= 175) {
+                const Amt = Math.min(S.Volume, 4.5 * Dt)
+                if (Amt > 0.01) {
+                    S.Volume -= Amt
+                    this.AddSolidProduct(V, ["Cr-2", "O-3"], Amt * 1.4, 0.16, 0.42, 0.22, 0.88, 0.04, this.Cr2o3Solid)
+                    this.AddGas(V, this.Nitrogen, Amt * 1.4)
+                    this.AddGas(V, this.Steam, Amt * 1.8)
+                    V.Temperature = Math.min(720, V.Temperature + 95 * Dt)
+                    if (this.Physics.Particles && Math.random() < 0.8) {
+                        this.Physics.EmitSpark(V.Id, (Math.random() - 0.5) * 0.14, 0.12, (Math.random() - 0.5) * 0.14)
+                    }
+                    this.EmitFlames(V, 3, false, [1.0, 0.45, 0.12])
+                    this.SetEquation("(NH₄)₂Cr₂O₇ = Cr₂O₃ + N₂↑ + 4H₂O↑  (Volcano)")
+                    Reacted = true
+                    if (S.Volume <= 0.12) V.Solids.splice(I, 1)
+                }
             }
         }
         return Reacted
     }
 
-    CondensationRule(V, Aq, EffDt, Dt) {
-        const SteamGas = V.Gases.find(G => G.Kind === this.Steam)
-        if (!SteamGas || SteamGas.Volume < 0.001) return false
-        const Boil = 100
-        const PressureBoost = (V.Pressure - 1.0) * 28.0
-        const EffectiveBoil = Boil + PressureBoost
-        if (V.Temperature < EffectiveBoil + 5.0) {
-            const CondenseRate = Math.min(SteamGas.Volume, Math.max(0.02, (EffectiveBoil + 5.0 - V.Temperature) * 0.5 * EffDt))
-            if (CondenseRate > 0.0001) {
-                SteamGas.Volume -= CondenseRate
-                this.AddChemical(V, globalThis.Chemicals[this.Water], CondenseRate)
-                if (V.Sealed && !V.HasBalloon) {
-                    V.Pressure = Math.max(0.2, 1.0 + (V.TotalGasVolume / Math.max(1, V.EffectiveCapacity)) * (V.Temperature + 273.15) / 295.15)
-                }
-                return true
-            }
+    FindCondensationTarget(GasChem) {
+        if (!GasChem) return null
+        if (GasChem.CondensesTo) {
+            return globalThis.Chemicals.find(C => C.Key === GasChem.CondensesTo) ?? null
         }
-        return false
+        return globalThis.Chemicals.find(C => C.State === "Liquid" && C.VaporKey === GasChem.Key) ?? null
+    }
+
+    CondensationRule(V, Aq, EffDt, Dt) {
+        if (!V.Gases.length) return false
+        let CondensedAny = false
+        const Rgas = 8.31446
+        const TempK = Math.max(150, V.Temperature + 273.15)
+        const Headspace = Math.max(1, V.EffectiveCapacity - V.TotalVolume)
+
+        for (let I = V.Gases.length - 1; I >= 0; I--) {
+            const Gas = V.Gases[I]
+            if (Gas.Volume <= 0.002) continue
+            const GasChem = globalThis.Chemicals[Gas.Kind]
+            if (!GasChem) continue
+            const TargetChem = this.FindCondensationTarget(GasChem)
+            if (!TargetChem) continue
+
+            const EffectiveBoil = this.EffectiveBoilingPoint(TargetChem, V.Pressure)
+            if (V.Temperature >= EffectiveBoil - 0.5) continue
+
+            const Hvap = Math.max(10, TargetChem.Hvap ?? 40.66)
+            const BoilK = Math.max(50, (TargetChem.Boil ?? 100) + 273.15)
+            const RelVp = Math.min(1.0, Math.max(0.0, Math.exp((Hvap * 1000 / Rgas) * (1.0 / BoilK - 1.0 / TempK))))
+            const EqGasCap = TargetChem.Key === "Bromine"
+                ? Headspace * Math.min(0.95, RelVp * 1.8)
+                : TargetChem.Key === "Water"
+                    ? Headspace * Math.min(0.18, RelVp * 0.35)
+                    : Headspace * Math.min(0.85, RelVp)
+
+            const ExcessGas = Gas.Volume - EqGasCap
+            if (ExcessGas <= 0.01) continue
+
+            const DeltaT = Math.max(1, EffectiveBoil - V.Temperature)
+            const Rate = Math.min(ExcessGas, Math.max(0.4, DeltaT * 0.28) * EffDt)
+            if (Rate <= 0.002) continue
+
+            let Added = 0
+            if (TargetChem.State === "Particle" && V.Temperature < (TargetChem.Melt ?? 999)) {
+                this.AddSolidProduct(V, TargetChem.Formula, Rate * 0.35, TargetChem.Color[0], TargetChem.Color[1], TargetChem.Color[2], TargetChem.Roughness ?? 0.5, TargetChem.Metallic ?? 0, this[TargetChem.Key] ?? -60)
+                Added = Rate
+            } else {
+                Added = this.AddChemical(V, TargetChem, Rate)
+            }
+            if (Added <= 0.001) continue
+
+            Gas.Volume -= Added
+            V.Condensation = Math.min(1, (V.Condensation ?? 0) + Added * 0.06)
+            if (V.Sealed && !V.HasBalloon) {
+                V.Pressure = Math.max(0.3, 1.0 + (V.TotalGasVolume / Math.max(1, V.EffectiveCapacity)) * TempK / 295.15)
+            }
+            const FormulaTxt = TargetChem.Formula.filter(P => !/^\(?(aq|l|g|s)\)?$/i.test(P)).map(P => P.replace("-", "")).join("")
+            this.SetEquation(`${FormulaTxt} (g) → ${FormulaTxt} (${TargetChem.State === "Particle" ? "s" : "l"})  (Condensation)`)
+            CondensedAny = true
+            if (Gas.Volume <= 0.05) V.Gases.splice(I, 1)
+        }
+        return CondensedAny
     }
 
     SublimationRule(V, Aq, EffDt, Dt) {
@@ -905,7 +1071,7 @@ globalThis.Chemistry = class Chemistry {
             if (Rate > 0.01) {
                 IodineSolid.Volume -= Rate
                 this.AddGas(V, this.I2Gas ?? this.Iodine, Rate * 1.1)
-                this.SetEquation("I₂ (s) → (g)")
+                this.SetEquation("I₂ (s) → I₂ (g)  (Sublimation)")
                 if (IodineSolid.Volume <= 0.1) V.Solids.splice(V.Solids.indexOf(IodineSolid), 1)
                 return true
             }
@@ -1124,7 +1290,7 @@ globalThis.Chemistry = class Chemistry {
             const Add = Math.min(Rate, Math.max(0, Room))
             if (Add < 0.01) continue
             S.Volume -= Add
-            V.Temperature = Math.max(Melt - 2, V.Temperature - Add * 0.35)
+            V.Temperature = Math.max(Melt + 0.2, V.Temperature - Add * 0.25)
             const Top = V.Liquids[V.Liquids.length - 1]
             if (Top && Top.Kind === S.Kind) {
                 Top.Volume += Add
@@ -1152,7 +1318,7 @@ globalThis.Chemistry = class Chemistry {
             const Rate = Math.min(L.Volume, (0.95 + Excess * 0.06) * EffDt)
             if (Rate < 0.01) continue
             L.Volume -= Rate
-            V.Temperature = Math.min(Melt + 2, V.Temperature + Rate * 0.25)
+            V.Temperature = Math.min(Melt - 0.1, V.Temperature + Rate * 0.25)
             const Top = V.Solids[V.Solids.length - 1]
             if (Top && Top.Kind === L.Kind && !Top.Mixed) {
                 Top.Volume += Rate
@@ -1190,22 +1356,25 @@ globalThis.Chemistry = class Chemistry {
                     const SurfArea = Math.PI * SurfR * SurfR
                     const IsWaterLike = TopL.Kind === this.Water || this.Aqueous.has(TopL.Kind)
                     const VaporKind = IsWaterLike ? this.Steam : (TopChem.VaporKey ? this[TopChem.VaporKey] : -1)
+                    const IsBromine = TopChem.Key === "Bromine"
 
                     let AllowEvap = true
-                    if ((V.Sealed || V.HasBalloon) && VaporKind >= 0) {
+                    if (VaporKind >= 0) {
                         const ExistingGas = this.GasOf(V, VaporKind)
                         const Headspace = Math.max(1, V.EffectiveCapacity - V.TotalVolume)
-                        const SatVol = Headspace * Math.min(1.0, RelVp * 1.15)
+                        const SatMult = IsBromine ? 1.8 : 1.15
+                        const SatVol = Headspace * Math.min(0.95, RelVp * SatMult)
                         if ((ExistingGas?.Volume ?? 0) >= SatVol) AllowEvap = false
                     }
 
+                    const EvapScale = IsBromine ? 3.8 : 1.25
                     if (AllowEvap && RelVp > 0.015) {
-                        const EvapRate = Math.min(TopL.Volume, SurfArea * (RelVp - 0.012) * 1.25 * EffDt * (IsWaterLike ? 1 - this.Physics.Humidity * 0.008 : 1))
+                        const EvapRate = Math.min(TopL.Volume * (IsBromine ? 0.25 : 1.0), SurfArea * (RelVp - 0.012) * EvapScale * EffDt * (IsWaterLike ? 1 - this.Physics.Humidity * 0.008 : 1))
                         if (EvapRate > 0.0005) {
                             let Removed = EvapRate
                             if (VaporKind != null && VaporKind >= 0) {
-                                const AddedGas = this.AddGas(V, VaporKind, EvapRate)
-                                Removed = AddedGas
+                                const AddedGas = this.AddGas(V, VaporKind, IsBromine ? EvapRate * 3.5 : EvapRate)
+                                Removed = IsBromine ? AddedGas / 3.5 : AddedGas
                                 if (V.Sealed && !V.HasBalloon) {
                                     V.Pressure = Math.min(8.0, V.Pressure + AddedGas * 0.04)
                                 }
@@ -1213,15 +1382,17 @@ globalThis.Chemistry = class Chemistry {
                             TopL.Volume -= Removed
                             V.Temperature = Math.max(-20, V.Temperature - Removed * 0.35)
                         }
-                        if (Particles && RelVp > 0.045) {
-                            const MistChance = Math.min(0.65, (RelVp - 0.045) * SurfArea * 1.45)
-                            if (Math.random() < MistChance) {
-                                const VaporColor = TopChem.Key === "Bromine" ? [0.76, 0.18, 0.06]
-                                    : TopChem.Key === "NitricAcid" ? [0.82, 0.32, 0.10]
-                                    : [0.92, 0.95, 0.99]
-                                const VaporDensity = TopChem.Density ?? 1.2
-                                Particles.EmitSurfaceVapour(V, TopLiqInfo.TopT, VaporColor, 0.72 + Math.min(0.45, RelVp * 0.5), VaporDensity)
-                            }
+                    }
+                    if (Particles && RelVp > 0.045) {
+                        const MistChance = IsBromine
+                            ? Math.min(0.88, RelVp * SurfArea * 2.6)
+                            : Math.min(0.65, (RelVp - 0.045) * SurfArea * 1.45)
+                        if (Math.random() < MistChance) {
+                            const VaporColor = IsBromine ? [0.76, 0.18, 0.06]
+                                : TopChem.Key === "NitricAcid" ? [0.82, 0.32, 0.10]
+                                : [0.92, 0.95, 0.99]
+                            const VaporDensity = TopChem.Density ?? 1.2
+                            Particles.EmitSurfaceVapour(V, TopLiqInfo.TopT, VaporColor, 0.72 + Math.min(0.45, RelVp * 0.5), VaporDensity)
                         }
                     }
                 }
@@ -1361,7 +1532,7 @@ globalThis.Chemistry = class Chemistry {
     }
 
     EatSolidObject(Obj, Loss) {
-        const Span = Math.max(0.1, Math.min(1, Obj.SubmergedFrac))
+        const Span = Math.max(0.1, Math.min(1, Obj.SubmergedFrac || 0.4))
         Obj.TaperSpan = Span
         if (Obj.TaperTip > 0.08) {
             Obj.TaperTip = Math.max(0.08, Obj.TaperTip - (Loss / Span) * 0.6)
@@ -1381,6 +1552,47 @@ globalThis.Chemistry = class Chemistry {
             }
         }
         Obj.UpdateInertia()
+    }
+
+    CrushSolidObject(Obj) {
+        if (!Obj || Obj.IsDestroyed) return null
+        const P = this.Physics
+        const Chem = globalThis.Chemicals[Obj.Kind]
+        if (!Chem) return null
+        const Vol = Math.max(0.5, Obj.VolumeMl)
+        let TargetVessel = null
+        if (Obj.SubmergedVesselId !== -1) TargetVessel = P.VesselMap.get(Obj.SubmergedVesselId)
+        if (!TargetVessel && Obj.ContainingVesselId !== -1) TargetVessel = P.VesselMap.get(Obj.ContainingVesselId)
+        if (!TargetVessel || TargetVessel.IsDestroyed || TargetVessel.Sealed || TargetVessel.HasBalloon) {
+            let Best = null
+            let BestDist = 0.85
+            for (const V of P.Vessels) {
+                if (V.IsDestroyed || V.Sealed || V.HasBalloon) continue
+                const D = Math.hypot(V.Position[0] - Obj.Position[0], V.Position[2] - Obj.Position[2])
+                if (D < BestDist) {
+                    BestDist = D
+                    Best = V
+                }
+            }
+            TargetVessel = Best
+        }
+        if (!TargetVessel) {
+            TargetVessel = P.AddVessel("WatchGlass", [Obj.Position[0], 0, Obj.Position[2]])
+        }
+        this.AddChemical(TargetVessel, Chem, Vol, true)
+        if (P.Particles) {
+            P.Particles.EmitSmoke(
+                TargetVessel.Position[0],
+                TargetVessel.Position[1] + TargetVessel.EffectiveHeight * 0.5,
+                TargetVessel.Position[2],
+                Chem.Color,
+                0.7,
+                -1
+            )
+        }
+        TargetVessel.Highlight = 0.9
+        P.RemoveSolidObject(Obj)
+        return TargetVessel
     }
 
     StepSolidObjects(Dt) {
@@ -1424,6 +1636,47 @@ globalThis.Chemistry = class Chemistry {
                 Obj.Burning = false
             }
 
+            const HostId = Obj.SubmergedVesselId !== -1 ? Obj.SubmergedVesselId : Obj.ContainingVesselId
+            const HostV = HostId !== -1 ? P.VesselMap.get(HostId) : null
+
+            if (Chem.Melt != null) {
+                const EffMeltTemp = HostV && !HostV.IsDestroyed ? Math.max(Obj.Temperature, HostV.Temperature) : Obj.Temperature
+                if (EffMeltTemp >= Chem.Melt + 0.5) {
+                    const Excess = Math.max(1, EffMeltTemp - Chem.Melt)
+                    const Vol = Math.max(0.1, Obj.VolumeMl)
+                    const MeltAmt = Math.min(Vol, (1.1 + Excess * 0.06) * Dt)
+                    if (HostV && !HostV.IsDestroyed) {
+                        HostV.Temperature = Math.max(HostV.Temperature, Chem.Melt + 1.8)
+                        Obj.RemainingFrac = Math.max(0, Obj.RemainingFrac - MeltAmt / Vol)
+                        this.AddChemical(HostV, Chem, MeltAmt)
+                        const FormulaTxt = Chem.Formula.map(Part => Part.replace("-", "")).join("")
+                        this.SetEquation(`${FormulaTxt} (s) → ${FormulaTxt} (l)  (Melting)`)
+                    } else {
+                        let UnderV = null
+                        for (const Cand of P.Vessels) {
+                            if (Cand.IsDestroyed || Cand.Sealed || Cand.HasBalloon) continue
+                            const D = Math.hypot(Cand.Position[0] - Obj.Position[0], Cand.Position[2] - Obj.Position[2])
+                            if (D < Cand.EffectiveTopRadius * 0.9 && Cand.Position[1] < Obj.Position[1]) {
+                                UnderV = Cand
+                                break
+                            }
+                        }
+                        Obj.RemainingFrac = Math.max(0, Obj.RemainingFrac - MeltAmt / Vol)
+                        if (UnderV) {
+                            UnderV.Temperature = Math.max(UnderV.Temperature, Chem.Melt + 1.8)
+                            this.AddChemical(UnderV, Chem, MeltAmt)
+                            if (P.Particles && Math.random() < 0.45) {
+                                P.Particles.EmitPourDrop(Obj.Position[0], Obj.Position[1] - 0.04, Obj.Position[2], 0, -0.5, 0, Chem.Color, false)
+                            }
+                        } else if (P.Particles && Math.random() < 0.45) {
+                            P.Particles.EmitPourDrop(Obj.Position[0], Obj.Position[1] - 0.04, Obj.Position[2], (Math.random() - 0.5) * 0.2, -0.5, (Math.random() - 0.5) * 0.2, Chem.Color, false)
+                        }
+                        const FormulaTxt = Chem.Formula.map(Part => Part.replace("-", "")).join("")
+                        this.SetEquation(`${FormulaTxt} (s) → ${FormulaTxt} (l)  (Melting)`)
+                    }
+                }
+            }
+
             if (Obj.SubmergedVesselId !== -1 && Obj.SubmergedFrac > 0.01) {
                 const V = P.VesselMap.get(Obj.SubmergedVesselId)
                 if (V && !V.IsDestroyed) {
@@ -1438,13 +1691,6 @@ globalThis.Chemistry = class Chemistry {
                     globalThis.Quat.RotateVec(Obj.Orientation, [0, HalfL, 0], WorldHalf)
                     const LowEndLocal = WorldHalf[1] < 0 ? 1.0 : -1.0
                     Obj.TaperEnd = LowEndLocal
-
-                    if (Chem.Melt != null && Math.max(V.Temperature, Obj.Temperature) >= Chem.Melt + 2) {
-                        const MeltAmt = Math.min(Vol, 2.2 * EffDt)
-                        const FracLoss = MeltAmt / Vol
-                        Obj.RemainingFrac = Math.max(0, Obj.RemainingFrac - FracLoss)
-                        this.AddChemical(V, Chem, MeltAmt)
-                    }
 
                     if (Aq && Aq.Volume > 0.1) {
                         if (!Aq.Ions) Aq.Ions = {}
@@ -1510,19 +1756,33 @@ globalThis.Chemistry = class Chemistry {
                                 this.EmitRodBubbles(V, Obj, 2, [0.82, 0.32, 0.10])
                                 this.SetEquation("Cu + 4HNO₃ = Cu(NO₃)₂ + 2NO₂↑ + 2H₂O")
                             }
-                        } else if (Chem.Key === "GoldMetal" && H > 0.2 && (Aq.Ions["NO3-"] || 0) > 0.04 && (Aq.Ions["Cl-"] || 0) > 0.15) {
-                            const Amt = Math.min(Vol * 0.3, H * 0.3, Aq.Ions["NO3-"] * 0.8, Aq.Ions["Cl-"] * 0.3, 1.6 * EffDt)
+                        } else if (Chem.Key === "GoldMetal" && H > 0.18 && (Aq.Ions["NO3-"] || 0) > 0.04 && (Aq.Ions["Cl-"] || 0) > 0.12) {
+                            const Amt = Math.min(Vol * 0.35, H * 0.3, Aq.Ions["NO3-"] * 0.8, Aq.Ions["Cl-"] * 0.3, 2.2 * EffDt)
                             if (Amt > 0.004) {
                                 Obj.RemainingFrac = Math.max(0, Obj.RemainingFrac - Amt / Vol)
                                 Obj.TaperTip = Math.max(0.25, Obj.TaperTip - (Amt / Vol) * 0.8)
-                                Aq.Ions["H+"] -= Amt * 1.2
-                                Aq.Ions["NO3-"] -= Amt * 0.5
-                                Aq.Ions["Cl-"] -= Amt * 1.5
-                                Aq.Ions["Au3+"] = (Aq.Ions["Au3+"] || 0) + Amt * 0.5
+                                Aq.Ions["H+"] -= Amt * 0.9
+                                Aq.Ions["NO3-"] -= Amt * 0.35
+                                Aq.Ions["Cl-"] -= Amt * 1.1
+                                Aq.Ions["Au3+"] = (Aq.Ions["Au3+"] || 0) + Amt * 0.65
                                 this.AddGas(V, this.NitricOxide, Amt * 1.2)
-                                V.Temperature = Math.min(115, V.Temperature + 4 * Dt)
-                                this.EmitRodBubbles(V, Obj, 2)
+                                V.Temperature = Math.min(115, V.Temperature + 5 * Dt)
+                                this.EmitRodBubbles(V, Obj, 2, [0.98, 0.78, 0.14])
                                 this.SetEquation("Au + HNO₃ + 4HCl = HAuCl₄ + NO↑ + 2H₂O  (Gold Dissolution)")
+                            }
+                        } else if (Chem.Key === "PlatinumMetal" && H > 0.18 && (Aq.Ions["NO3-"] || 0) > 0.04 && (Aq.Ions["Cl-"] || 0) > 0.12) {
+                            const Amt = Math.min(Vol * 0.3, H * 0.3, Aq.Ions["NO3-"] * 0.8, Aq.Ions["Cl-"] * 0.3, 1.8 * EffDt)
+                            if (Amt > 0.004) {
+                                Obj.RemainingFrac = Math.max(0, Obj.RemainingFrac - Amt / Vol)
+                                Obj.TaperTip = Math.max(0.25, Obj.TaperTip - (Amt / Vol) * 0.8)
+                                Aq.Ions["H+"] -= Amt * 0.9
+                                Aq.Ions["NO3-"] -= Amt * 0.35
+                                Aq.Ions["Cl-"] -= Amt * 1.1
+                                Aq.Ions["Pt4+"] = (Aq.Ions["Pt4+"] || 0) + Amt * 0.55
+                                this.AddGas(V, this.NitricOxide, Amt * 1.1)
+                                V.Temperature = Math.min(115, V.Temperature + 4 * Dt)
+                                this.EmitRodBubbles(V, Obj, 2, [0.92, 0.44, 0.14])
+                                this.SetEquation("3Pt + 4HNO₃ + 18HCl = 3H₂PtCl₆ + 4NO↑ + 8H₂O")
                             }
                         } else if (Chem.BasicSolid && H > 0.04) {
                             const Amt = Math.min(Vol * 0.35, H * 0.5, 3.2 * EffDt)
@@ -1636,6 +1896,7 @@ globalThis.Chemistry = class Chemistry {
         for (const L of V.Liquids) {
             const Chem = globalThis.Chemicals[L.Kind]
             if (Chem && Chem.Surfactant) Sum += L.Volume
+            if (L.Ions && L.Ions["Surfactant"]) Sum += L.Ions["Surfactant"] * 6
         }
         return Sum
     }
@@ -1644,34 +1905,69 @@ globalThis.Chemistry = class Chemistry {
         const Evolved = V.GasEvolved ?? 0
         V.GasEvolved = 0
         let Foam = V.Foam ?? 0
-        if (V.Sealed || V.HasBalloon || V.TotalLiquidVolume < 2) {
-            V.Foam = Math.max(0, Foam - 30 * Dt)
+        if (V.TotalLiquidVolume < 1.5) {
+            V.Foam = Math.max(0, Foam - 25 * Dt)
+            V.FoamColumn = Math.max(0, (V.FoamColumn ?? 0) - 25 * Dt)
             return
         }
-        const Surf = Math.min(1, this.SurfactantAmount(V) / 1.5)
-        Foam += Evolved * 10 * Surf
-        Foam = Math.max(0, Foam - (2 + Foam * 0.6) * Dt)
+        const Surf = Math.min(1.6, this.SurfactantAmount(V) / 1.2)
+        if (Surf > 0.02) {
+            Foam += Evolved * 12.5 * Surf
+        }
+        Foam = Math.min(V.EffectiveCapacity * 2.8, Foam)
+        const DecayRate = (V.Sealed || V.HasBalloon) ? 18 : (1.1 + Foam * 0.16)
+        Foam = Math.max(0, Foam - DecayRate * Dt)
+
         const Room = Math.max(4, V.EffectiveCapacity - V.TotalVolume)
-        const PerBlob = 1 + V.EffectiveCapacity * 0.01
-        let Count = 0
-        while (Foam > Room && Count < 14) {
-            Foam -= PerBlob
-            Count++
+        if (V.Sealed && Foam > Room) {
+            V.Pressure = Math.min(6.0, V.Pressure + (Foam - Room) * 0.008 * Dt)
+            V.Foam = Foam
+            V.FoamColumn = Room
+            return
+        }
+        if (V.HasBalloon && Foam > Room) {
+            V.Foam = Foam
+            V.FoamColumn = Room
+            return
+        }
+
+        const TargetColumn = Math.min(Room, Foam)
+        V.FoamColumn = (V.FoamColumn ?? 0) + (TargetColumn - (V.FoamColumn ?? 0)) * Math.min(1, Dt * 6)
+
+        if (Foam > Room + 2) {
+            const Overflow = Foam - Room
+            const ExtrudeRate = Math.min(Overflow, (6 + Overflow * 0.85) * Dt)
+            Foam -= ExtrudeRate
+            V.FoamOverflowAcc = (V.FoamOverflowAcc ?? 0) + ExtrudeRate
+            const PerLobe = Math.max(1.2, V.EffectiveCapacity * 0.012)
+            let Count = 0
+            while (V.FoamOverflowAcc >= PerLobe && Count < 6) {
+                V.FoamOverflowAcc -= PerLobe
+                Count++
+            }
+            if (Count > 0 && this.Physics.Particles) {
+                let R = 0, G = 0, B = 0, Total = 0
+                for (const L of V.Liquids) {
+                    R += L.R * L.Volume
+                    G += L.G * L.Volume
+                    B += L.B * L.Volume
+                    Total += L.Volume
+                }
+                const Color = Total > 0 ? [R / Total, G / Total, B / Total] : [0.96, 0.98, 1.0]
+                this.Physics.Particles.EmitFoam(V, Count, Color, Math.min(1.5, Overflow / 45))
+            }
+            if (V.Temperature > 44 && this.Physics.Particles && Math.random() < Math.min(0.45, Overflow * 0.01)) {
+                this.Physics.Particles.EmitSmoke(
+                    V.Position[0] + (Math.random() - 0.5) * V.EffectiveTopRadius,
+                    V.Position[1] + V.EffectiveHeight + 0.08,
+                    V.Position[2] + (Math.random() - 0.5) * V.EffectiveTopRadius,
+                    [0.94, 0.97, 1.0],
+                    0.5,
+                    -1
+                )
+            }
         }
         V.Foam = Foam
-        if (Count === 0 || !this.Physics.Particles) return
-        let R = 0
-        let G = 0
-        let B = 0
-        let Total = 0
-        for (const L of V.Liquids) {
-            R += L.R * L.Volume
-            G += L.G * L.Volume
-            B += L.B * L.Volume
-            Total += L.Volume
-        }
-        const Color = Total > 0 ? [R / Total, G / Total, B / Total] : [1, 1, 1]
-        this.Physics.Particles.EmitFoam(V, Count, Color)
     }
 
     Tick(Dt) {
@@ -1681,6 +1977,7 @@ globalThis.Chemistry = class Chemistry {
         }
         const P = this.Physics
         for (const V of P.Vessels) {
+            if (V.IsDestroyed) continue
             if (V.IgniteTimer > 0) V.IgniteTimer = Math.max(0, V.IgniteTimer - Dt)
             if (V.Stirring) this.StirVessel(V, Dt)
             const TempBoost = 1 + Math.max(0, (V.Temperature - 22) * 0.015)
@@ -1692,6 +1989,9 @@ globalThis.Chemistry = class Chemistry {
                     Rule.call(this, V, Aq, EffDt, Dt)
                 }
                 this.UpdateAqueousAppearance(Aq)
+            }
+            for (const DryRule of this.DryRules) {
+                DryRule.call(this, V, Aq, EffDt, Dt)
             }
             this.StepDryGasReactions(V, EffDt, Dt)
             this.StepPhaseChanges(V, EffDt, Dt)
@@ -1764,11 +2064,14 @@ globalThis.Chemistry = class Chemistry {
 
     SummarizeVessel(Vessel) {
         const Summary = []
+        const CleanFormula = Parts => (Parts ?? []).filter(P => !/^\(?(aq|l|g|s)\)?$/i.test(P))
+        const Plasma = Vessel.Temperature >= 2500
         for (const L of Vessel.Liquids) {
             const Chem = globalThis.Chemicals[L.Kind]
             if (!Chem) continue
             Summary.push({
-                Formula: Chem.Formula,
+                Formula: CleanFormula(Chem.Formula),
+                StateTag: Plasma ? "p" : "l",
                 Color: [Math.round(L.R * 255), Math.round(L.G * 255), Math.round(L.B * 255)],
                 Amount: L.Volume
             })
@@ -1777,7 +2080,8 @@ globalThis.Chemistry = class Chemistry {
             const Formula = S.CustomFormula ?? globalThis.Chemicals[S.Kind]?.Formula
             if (!Formula) continue
             Summary.push({
-                Formula,
+                Formula: CleanFormula(Formula),
+                StateTag: Plasma ? "p" : "s",
                 Color: [Math.round(S.R * 255), Math.round(S.G * 255), Math.round(S.B * 255)],
                 Amount: S.Volume
             })
@@ -1786,7 +2090,8 @@ globalThis.Chemistry = class Chemistry {
             const Chem = globalThis.Chemicals[G.Kind]
             if (!Chem) continue
             Summary.push({
-                Formula: Chem.Formula,
+                Formula: CleanFormula(Chem.Formula),
+                StateTag: Plasma ? "p" : "g",
                 Color: [Math.round(G.R * 255), Math.round(G.G * 255), Math.round(G.B * 255)],
                 Amount: G.Volume
             })
@@ -1794,4 +2099,3 @@ globalThis.Chemistry = class Chemistry {
         return Summary
     }
 }
-

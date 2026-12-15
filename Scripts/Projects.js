@@ -57,6 +57,7 @@ function Capture() {
             Kind: E.Kind,
             Position: Copy(E.Position),
             Active: E.Active,
+            StirActive: E.StirActive,
             TargetTemp: E.TargetTemp,
             Scale: E.Scale,
             WidthScale: E.WidthScale,
@@ -72,6 +73,8 @@ function Capture() {
             Pressure: V.Pressure,
             Sealed: V.Sealed,
             HasBalloon: V.HasBalloon,
+            HasFilter: V.HasFilter,
+            OnStandBase: V.OnStandBase,
             Label: V.Label,
             Scale: V.Scale,
             WidthScale: V.WidthScale,
@@ -120,6 +123,7 @@ function Restore(D) {
     for (const E of D.Equipment ?? []) {
         const Item = Phys.AddEquipment(E.Kind, E.Position)
         Item.Active = E.Active ?? Item.Active
+        Item.StirActive = E.StirActive ?? Item.StirActive
         Item.TargetTemp = E.TargetTemp ?? Item.TargetTemp
         Item.Scale = E.Scale ?? 1
         Item.WidthScale = E.WidthScale ?? 1
@@ -137,6 +141,8 @@ function Restore(D) {
         Item.Pressure = VD.Pressure ?? 1
         Item.Sealed = !!VD.Sealed
         Item.HasBalloon = !!VD.HasBalloon
+        if (VD.HasFilter !== undefined) Item.HasFilter = !!VD.HasFilter
+        Item.OnStandBase = !!VD.OnStandBase
         Item.Label = VD.Label ?? ""
         Item.Scale = VD.Scale ?? 1
         Item.WidthScale = VD.WidthScale ?? 1

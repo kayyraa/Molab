@@ -43,12 +43,17 @@ PourStyle.textContent = `
 .PourBox.Ready .PourBoxHint {
     display: block;
 }
-.PourSlider {
+.PourPanel {
     position: fixed;
     left: 0;
     top: 0;
     z-index: 6;
     display: none;
+    align-items: center;
+    gap: 6px;
+}
+.PourSlider {
+    position: relative;
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.97);
     box-shadow: 0 10px 28px rgba(8, 24, 52, 0.32);
@@ -78,6 +83,44 @@ PourStyle.textContent = `
     width: 62%;
     height: 62%;
 }
+.PourActions {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 5px;
+    border-radius: 16px;
+    background: rgba(14, 42, 88, 0.86);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 10px 24px rgba(8, 24, 52, 0.3);
+}
+.PourActBtn {
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
+    border-radius: 9px;
+    padding: 5px 7px;
+    font-size: 9.5px;
+    font-weight: 700;
+    line-height: 1.1;
+    cursor: pointer;
+    white-space: nowrap;
+    text-align: center;
+    transition: background 0.14s, color 0.14s;
+}
+.PourActBtn:hover {
+    background: rgba(255, 255, 255, 0.24);
+}
+.PourActBtn.Active {
+    background: rgba(255, 255, 255, 0.96);
+    color: rgb(32, 92, 174);
+    border-color: #ffffff;
+}
+.PourActBtn.Done {
+    background: rgba(46, 120, 214, 0.9);
+    border-color: rgba(165, 216, 255, 0.8);
+}
 .PourBubble {
     position: fixed;
     left: 0;
@@ -94,6 +137,11 @@ PourStyle.textContent = `
     white-space: nowrap;
     box-shadow: 0 6px 18px rgba(8, 24, 52, 0.28);
 }
+.PourBubble.Notice {
+    background: rgb(22, 68, 134);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.38);
+}
 .PourBubble::after {
     content: "";
     position: absolute;
@@ -103,6 +151,9 @@ PourStyle.textContent = `
     border-left: 7px solid #ffffff;
     border-top: 6px solid transparent;
     border-bottom: 6px solid transparent;
+}
+.PourBubble.Notice::after {
+    border-left-color: rgb(22, 68, 134);
 }
 `
 document.head.appendChild(PourStyle)
@@ -119,11 +170,41 @@ const PourBoxFill = MakePourElement("div", "PourBoxFill", PourBox)
 const PourBoxHint = MakePourElement("div", "PourBoxHint", PourBox)
 PourBoxHint.textContent = "Release to pour"
 
-const PourSlider = MakePourElement("div", "PourSlider")
+const PourPanel = MakePourElement("div", "PourPanel")
+const PourSlider = MakePourElement("div", "PourSlider", PourPanel)
 PourSlider.title = "Drag up to pour faster. Arrow keys and the mouse wheel give fine control."
 const PourTrack = MakePourElement("div", "PourTrack", PourSlider)
 const PourKnob = MakePourElement("div", "PourKnob", PourSlider)
 PourKnob.innerHTML = `<svg viewBox="0 0 24 24" fill="none"><path d="M5 15 L12 8 L19 15" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+
+const PourActions = MakePourElement("div", "PourActions", PourPanel)
+const PourDecantBtn = MakePourElement("button", "PourActBtn", PourActions)
+PourDecantBtn.type = "button"
+PourDecantBtn.title = "Stop automatically when liquid finishes so powders stay behind"
+
+const PourAutoBtn = MakePourElement("button", "PourActBtn", PourActions)
+PourAutoBtn.type = "button"
+PourAutoBtn.title = "Auto-pour until liquid finishes"
+
+const PourDose5Btn = MakePourElement("button", "PourActBtn", PourActions)
+PourDose5Btn.type = "button"
+PourDose5Btn.textContent = "+5mL"
+PourDose5Btn.title = "Pour 5 mL automatically"
+
+const PourDose10Btn = MakePourElement("button", "PourActBtn", PourActions)
+PourDose10Btn.type = "button"
+PourDose10Btn.textContent = "+10mL"
+PourDose10Btn.title = "Pour 10 mL automatically"
+
+const PourDose25Btn = MakePourElement("button", "PourActBtn", PourActions)
+PourDose25Btn.type = "button"
+PourDose25Btn.textContent = "+25mL"
+PourDose25Btn.title = "Pour 25 mL automatically"
+
+const PourDoneBtn = MakePourElement("button", "PourActBtn Done", PourActions)
+PourDoneBtn.type = "button"
+PourDoneBtn.textContent = "Done"
+PourDoneBtn.title = "Finish pouring"
 
 const PourBubble = MakePourElement("div", "PourBubble")
 
@@ -166,7 +247,13 @@ PourSlider.addEventListener("pointerdown", Event => {
     Event.stopPropagation()
     PourState.Dragging = true
     try { PourSlider.setPointerCapture(Event.pointerId) } catch {}
-    if (PourState.Physics) PourState.Physics.SetPourLevel(PourLevelFromEvent(Event))
+    if (PourState.Physics) {
+        if (PourState.Physics.PourSession) {
+            PourState.Physics.PourSession.AutoPour = false
+            PourState.Physics.PourSession.TargetAmount = null
+        }
+        PourState.Physics.SetPourLevel(PourLevelFromEvent(Event))
+    }
 })
 
 PourSlider.addEventListener("pointermove", Event => {
@@ -180,11 +267,53 @@ PourSlider.addEventListener("pointerup", EndPourDrag)
 PourSlider.addEventListener("pointercancel", EndPourDrag)
 PourSlider.addEventListener("lostpointercapture", EndPourDrag)
 
-PourSlider.addEventListener("wheel", Event => {
+PourPanel.addEventListener("wheel", Event => {
     Event.preventDefault()
     Event.stopPropagation()
-    if (PourState.Physics) PourState.Physics.AdjustPourLevel(-Math.sign(Event.deltaY) * 0.01)
+    if (PourState.Physics) {
+        if (PourState.Physics.PourSession) {
+            PourState.Physics.PourSession.AutoPour = false
+            PourState.Physics.PourSession.TargetAmount = null
+        }
+        PourState.Physics.AdjustPourLevel(-Math.sign(Event.deltaY) * 0.01)
+    }
 }, { passive: false })
+
+PourDecantBtn.addEventListener("pointerdown", Event => {
+    Event.preventDefault()
+    Event.stopPropagation()
+    PourState.Physics?.TogglePourLiquidOnly()
+})
+
+PourAutoBtn.addEventListener("pointerdown", Event => {
+    Event.preventDefault()
+    Event.stopPropagation()
+    PourState.Physics?.ToggleAutoPour()
+})
+
+PourDose5Btn.addEventListener("pointerdown", Event => {
+    Event.preventDefault()
+    Event.stopPropagation()
+    PourState.Physics?.StartPourDose(5)
+})
+
+PourDose10Btn.addEventListener("pointerdown", Event => {
+    Event.preventDefault()
+    Event.stopPropagation()
+    PourState.Physics?.StartPourDose(10)
+})
+
+PourDose25Btn.addEventListener("pointerdown", Event => {
+    Event.preventDefault()
+    Event.stopPropagation()
+    PourState.Physics?.StartPourDose(25)
+})
+
+PourDoneBtn.addEventListener("pointerdown", Event => {
+    Event.preventDefault()
+    Event.stopPropagation()
+    PourState.Physics?.CancelPour()
+})
 
 window.addEventListener("keydown", Event => {
     const Physics = PourState.Physics
@@ -195,9 +324,11 @@ window.addEventListener("keydown", Event => {
         Physics.CancelPour()
     } else if (Event.code === "ArrowUp") {
         Event.preventDefault()
+        Physics.PourSession.AutoPour = false
         Physics.AdjustPourLevel(Step)
     } else if (Event.code === "ArrowDown") {
         Event.preventDefault()
+        Physics.PourSession.AutoPour = false
         Physics.AdjustPourLevel(-Step)
     }
 })
@@ -239,23 +370,30 @@ function UpdatePourBox(Renderer, Candidate) {
 
 function UpdatePourSlider(Renderer, Session) {
     if (!Session) {
-        PourSlider.style.display = "none"
+        PourPanel.style.display = "none"
         PourState.Dragging = false
         return
     }
     const Point = Renderer.ProjectToScreen(Session.UiX, Session.UiY, Session.UiZ)
     if (!Point) {
-        PourSlider.style.display = "none"
+        PourPanel.style.display = "none"
         return
     }
     ApplyPourSliderSize()
-    const X = Math.max(8, Math.min(window.innerWidth - PourState.Width - 8, Point.X - PourState.Width * 0.5))
-    const Y = Math.max(8, Math.min(window.innerHeight - PourState.Height - 8, Point.Y - PourState.Height * 0.5))
+    PourPanel.style.display = "flex"
+    const PanelW = PourPanel.offsetWidth || (PourState.Width + 68)
+    const PanelH = Math.max(PourState.Height, PourActions.offsetHeight || PourState.Height)
+    const X = Math.max(8, Math.min(window.innerWidth - PanelW - 8, Point.X - PourState.Width * 0.5))
+    const Y = Math.max(8, Math.min(window.innerHeight - PanelH - 8, Point.Y - PanelH * 0.5))
     const Knob = PourState.Width - PourState.Pad * 2
     const Travel = PourState.Height - PourState.Pad * 2 - Knob
-    PourSlider.style.display = "block"
-    PourSlider.style.transform = `translate(${X}px, ${Y}px)`
+    PourPanel.style.transform = `translate(${X}px, ${Y}px)`
     PourKnob.style.top = `${PourState.Pad + (1 - Session.Level) * Travel}px`
+
+    PourDecantBtn.classList.toggle("Active", !!Session.LiquidOnly)
+    PourDecantBtn.textContent = Session.LiquidOnly ? "Liq Only" : "Liq+Sol"
+    PourAutoBtn.classList.toggle("Active", !!Session.AutoPour)
+    PourAutoBtn.textContent = Session.AutoPour ? "Stop" : "Auto"
 }
 
 function UpdatePourBubble(Renderer, Session) {
@@ -277,11 +415,23 @@ function UpdatePourBubble(Renderer, Session) {
         PourBubble.style.display = "none"
         return
     }
-    const Text = `${Session.Poured.toFixed(1)} mL  ${Session.Flow.toFixed(1)} mL/s`
+    let Text = `${Session.Poured.toFixed(1)} mL  ${Session.Flow.toFixed(1)} mL/s`
+    let IsNotice = false
+    if (Session.StopReason === "LiquidFinished") {
+        Text = `${Session.Poured.toFixed(1)} mL · Liquid finished`
+        IsNotice = true
+    } else if (Session.StopReason === "DoseReached") {
+        Text = `${Session.Poured.toFixed(1)} mL · Target reached`
+        IsNotice = true
+    } else if (Session.StopReason === "TargetFull") {
+        Text = `Target vessel full`
+        IsNotice = true
+    }
     if (Text !== PourState.BubbleText) {
         PourState.BubbleText = Text
         PourBubble.textContent = Text
     }
+    PourBubble.classList.toggle("Notice", IsNotice)
     PourBubble.style.display = "block"
     PourBubble.style.transform = `translate(${Point.X - 10}px, ${Point.Y}px) translate(-100%, -50%)`
 }

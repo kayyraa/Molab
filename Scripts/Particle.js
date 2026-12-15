@@ -93,25 +93,25 @@ globalThis.ParticleSystem = class ParticleSystem {
         }
     }
 
-    #HashSeed(Seed) {
+    HashSeed(Seed) {
         let X = (Seed ^ 0x6D2B79F5) >>> 0
         X = Math.imul(X ^ (X >>> 15), 1 | X)
         X ^= X + Math.imul(X ^ (X >>> 7), 61 | X)
         return ((X ^ (X >>> 14)) >>> 0) / 4294967296
     }
 
-    #CreateProceduralShape(Kind, SeedInput = null) {
+    CreateProceduralShape(Kind, SeedInput = null) {
         const Seed = SeedInput !== null ? SeedInput : this.SeedCounter++
         const Key = `${Kind}_${Seed & 255}`
         const Cached = this.ShapeCache.get(Key)
         if (Cached) return Cached
 
         const Profile = this.ShapeProfiles[Kind] || this.ShapeProfiles.Smoke
-        const R1 = this.#HashSeed(Seed * 17 + 3)
-        const R2 = this.#HashSeed(Seed * 31 + 7)
-        const R3 = this.#HashSeed(Seed * 47 + 13)
-        const R4 = this.#HashSeed(Seed * 71 + 19)
-        const R5 = this.#HashSeed(Seed * 97 + 29)
+        const R1 = this.HashSeed(Seed * 17 + 3)
+        const R2 = this.HashSeed(Seed * 31 + 7)
+        const R3 = this.HashSeed(Seed * 47 + 13)
+        const R4 = this.HashSeed(Seed * 71 + 19)
+        const R5 = this.HashSeed(Seed * 97 + 29)
 
         const PhaseA = R1 * Math.PI * 2
         const PhaseB = R2 * Math.PI * 2
@@ -148,7 +148,7 @@ globalThis.ParticleSystem = class ParticleSystem {
         return Shape
     }
 
-    #EvaluateProceduralRadius(Shape, BaseRadius, LifeFrac, Speed = 0, Time = 0) {
+    EvaluateProceduralRadius(Shape, BaseRadius, LifeFrac, Speed = 0, Time = 0) {
         const Age = 1.0 - LifeFrac
         const Theta = Time * Shape.CurlRate * Shape.CurlDir + Shape.PhaseA
         const H0 = Math.sin(Theta * Shape.LobeCount + Shape.PhaseB) * Shape.Harmonics[0]
@@ -160,14 +160,14 @@ globalThis.ParticleSystem = class ParticleSystem {
         return Math.max(0.002, BaseRadius * OrganicMod * VelocityStretch * UniformEnvelope)
     }
 
-    #EvaluateProceduralSoftness(Shape, BaseSoft, LifeFrac) {
+    EvaluateProceduralSoftness(Shape, BaseSoft, LifeFrac) {
         const Age = 1.0 - LifeFrac
         const Pulse = Math.sin(Age * Math.PI * 2 + Shape.PhaseB) * 0.04
         const Blended = BaseSoft * 0.55 + Shape.SoftBias * 0.45 + Pulse
         return Math.max(0.06, Math.min(0.98, Blended))
     }
 
-    #ComputeLocalTurbulence(Shape, Time, Scale = 1.0) {
+    ComputeLocalTurbulence(Shape, Time, Scale = 1.0) {
         const T = Time * Shape.CurlRate
         const Tx = Math.sin(T + Shape.PhaseA) * 0.6 + Math.cos(T * 1.7 + Shape.PhaseB) * 0.4
         const Tz = Math.cos(T * 1.3 + Shape.PhaseC) * 0.6 + Math.sin(T * 1.9 + Shape.PhaseA) * 0.4
@@ -250,28 +250,29 @@ globalThis.ParticleSystem = class ParticleSystem {
         }
     }
 
-    EmitFoam(Vessel, Count, Color) {
+    EmitFoam(Vessel, Count, Color, Intensity = 1.0) {
         const Sx = Vessel.EffectiveScaleX
-        const Rim = Math.max(0.03, Vessel.RadiusAt(1) * Sx * 0.9)
+        const Rim = Math.max(0.05, Vessel.RadiusAt(1) * Sx)
         const Top = Vessel.Position[1] + Vessel.EffectiveHeight
-        const SizeScale = Math.max(0.7, Math.min(1.6, Rim / 0.3))
-        const Tinted = [0.55 + Color[0] * 0.45, 0.55 + Color[1] * 0.45, 0.55 + Color[2] * 0.45]
+        const SizeScale = Math.max(0.85, Math.min(1.8, Rim / 0.26))
+        const Tinted = [0.62 + Color[0] * 0.38, 0.62 + Color[1] * 0.38, 0.62 + Color[2] * 0.38]
         for (let I = 0; I < Count; I++) {
-            if (this.Foam.length >= 520) break
+            if (this.Foam.length >= 620) this.Foam.shift()
             const Ang = Math.random() * Math.PI * 2
-            const Rad = Math.sqrt(Math.random()) * Rim
+            const Rad = Math.sqrt(Math.random()) * Rim * 0.68
             const Ca = Math.cos(Ang)
             const Sa = Math.sin(Ang)
-            const Spread = 0.05 + Math.random() * 0.25
-            const Life = 8 + Math.random() * 8
+            const Spread = 0.16 + Math.random() * 0.36 * Math.min(1.4, Intensity)
+            const Life = 16 + Math.random() * 9
+            const Radius = (0.085 + Math.random() * 0.065) * SizeScale
             this.Foam.push({
                 X: Vessel.Position[0] + Ca * Rad,
-                Y: Top + Math.random() * 0.04,
+                Y: Top - 0.015 + Math.random() * 0.03,
                 Z: Vessel.Position[2] + Sa * Rad,
                 Vx: Ca * Spread,
-                Vy: 1.4 + Math.random() * 2.2,
+                Vy: 0.28 + Math.random() * 0.38 * Math.min(1.3, Intensity),
                 Vz: Sa * Spread,
-                Radius: (0.06 + Math.random() * 0.06) * SizeScale,
+                Radius,
                 R: Tinted[0],
                 G: Tinted[1],
                 B: Tinted[2],
@@ -283,7 +284,7 @@ globalThis.ParticleSystem = class ParticleSystem {
         }
     }
 
-EmitGlassShatter(Vessel) {
+    EmitGlassShatter(Vessel) {
         const Sx = Vessel.EffectiveScaleX
         const Height = Vessel.EffectiveHeight
         const Count = Math.round(Math.min(180, 70 + Vessel.EffectiveCapacity * 0.3))
@@ -317,21 +318,43 @@ EmitGlassShatter(Vessel) {
                 Vx: Ca * Out + (Math.random() - 0.5) * 1.2,
                 Vy: (OnFloor ? 0.6 : 1.2) + Math.random() * 3.2,
                 Vz: Sa * Out + (Math.random() - 0.5) * 1.2,
-                Size: (0.025 + Math.pow(Math.random(), 2.2) * 0.08) * Math.max(0.7, Math.min(Sx, 1.4)),
-                Aspect: 0.5 + Math.random() * 1.1,
-                Taper: 0.25 + Math.random() * 0.5,
+                Size: (0.038 + Math.pow(Math.random(), 2.0) * 0.10) * Math.max(0.7, Math.min(Sx, 1.4)),
+                Variant: globalThis.ParticleKinds.RandomVariant("GlassShard"),
                 Tint: Math.random(),
                 Tilt: Math.random() * Math.PI * 2,
-                TiltV: (Math.random() - 0.5) * 22,
+                TiltV: (Math.random() - 0.5) * 26,
                 Spin: Math.random() * Math.PI * 2,
-                SpinV: (Math.random() - 0.5) * 22,
+                SpinV: (Math.random() - 0.5) * 26,
                 Yaw: Math.random() * Math.PI * 2,
-                YawV: (Math.random() - 0.5) * 14,
+                YawV: (Math.random() - 0.5) * 18,
                 Life,
                 MaxLife: Life,
                 Grounded: false,
                 ContentPayload
             })
+        }
+    }
+
+    EmitFluidExplosionSplatter(Vessel, Power = 2.5) {
+        if (!Vessel || Vessel.IsDestroyed) return
+        for (const L of Vessel.Liquids) {
+            const Color = [Math.round(L.R * 255), Math.round(L.G * 255), Math.round(L.B * 255)]
+            const Count = Math.round(Math.min(60, 20 + L.Volume * 0.5))
+            for (let I = 0; I < Count; I++) {
+                const Ang = Math.random() * Math.PI * 2
+                const Up = 0.5 + Math.random() * 2.5 * Power
+                const Spd = (1.5 + Math.random() * 4.0) * Power
+                this.EmitPourDrop(
+                    Vessel.Position[0],
+                    Vessel.Position[1] + Vessel.EffectiveHeight * 0.5,
+                    Vessel.Position[2],
+                    Math.cos(Ang) * Spd,
+                    Up,
+                    Math.sin(Ang) * Spd,
+                    Color,
+                    false
+                )
+            }
         }
     }
 
@@ -351,9 +374,9 @@ EmitGlassShatter(Vessel) {
                 Bz *= S
             }
         }
-        const Shape = this.#CreateProceduralShape("Bubble")
-        const Size = (0.013 + this.#HashSeed(Shape.Seed * 11) * 0.020) * Scale
-        const Life = 1.15 + this.#HashSeed(Shape.Seed * 23) * 1.3
+        const Shape = this.CreateProceduralShape("Bubble")
+        const Size = (0.013 + this.HashSeed(Shape.Seed * 11) * 0.020) * Scale
+        const Life = 1.15 + this.HashSeed(Shape.Seed * 23) * 1.3
         this.Bubbles.push({
             VesselId,
             X: Bx,
@@ -387,9 +410,9 @@ EmitGlassShatter(Vessel) {
         const Bx = Math.cos(Ang) * Rad
         const Bz = Math.sin(Ang) * Rad
         const By = T * Vessel.Height
-        const Shape = this.#CreateProceduralShape("Bubble")
-        const Size = (0.012 + this.#HashSeed(Shape.Seed * 13) * 0.019) * Scale
-        const Life = 1.2 + this.#HashSeed(Shape.Seed * 29) * 1.5
+        const Shape = this.CreateProceduralShape("Bubble")
+        const Size = (0.012 + this.HashSeed(Shape.Seed * 13) * 0.019) * Scale
+        const Life = 1.2 + this.HashSeed(Shape.Seed * 29) * 1.5
         this.Bubbles.push({
             VesselId: Vessel.Id,
             X: Bx,
@@ -414,26 +437,30 @@ EmitGlassShatter(Vessel) {
 
     EmitSurfaceVapour(Vessel, SurfaceT, Color = [0.92, 0.95, 0.99], Scale = 1.0, Density = 0.6) {
         if (!Vessel || Vessel.IsDestroyed || this.Vapour.length > 420) return
-        const MaxR = Math.max(0.015, Vessel.RadiusAt(SurfaceT) - 0.028)
+        const Shape = this.CreateProceduralShape("Vapour")
+        const InnerR = Math.max(0.015, Vessel.RadiusAt(SurfaceT) - 0.026)
+        const RawR = (0.036 + this.HashSeed(Shape.Seed * 37) * 0.044) * Scale
+        const SafeR = Math.min(RawR, InnerR * 0.72)
+        const MaxCenterR = Math.max(0.002, InnerR - SafeR * 0.85)
         const Ang = Math.random() * Math.PI * 2
-        const Rad = Math.sqrt(Math.random()) * MaxR
-        const Shape = this.#CreateProceduralShape("Vapour")
-        const Life = 1.15 + this.#HashSeed(Shape.Seed * 19) * 1.2
+        const Rad = Math.sqrt(Math.random()) * MaxCenterR
+        const Life = 1.25 + this.HashSeed(Shape.Seed * 19) * 1.3
         const Heavy = Density > 1.4
+        const SpawnY = Math.min(Vessel.Height * 0.94, SurfaceT * Vessel.Height + SafeR * 0.72)
         this.Vapour.push({
             VesselId: Vessel.Id,
             X: Math.cos(Ang) * Rad,
-            Y: SurfaceT * Vessel.Height + 0.015,
+            Y: SpawnY,
             Z: Math.sin(Ang) * Rad,
-            Vx: (Math.random() - 0.5) * 0.08,
-            Vy: Heavy ? (0.08 + Math.random() * 0.13) : (0.28 + Math.random() * 0.38),
-            Vz: (Math.random() - 0.5) * 0.08,
-            Radius: (0.038 + this.#HashSeed(Shape.Seed * 37) * 0.048) * Scale,
+            Vx: (Math.random() - 0.5) * 0.07,
+            Vy: Heavy ? (0.05 + Math.random() * 0.09) : (0.28 + Math.random() * 0.38),
+            Vz: (Math.random() - 0.5) * 0.07,
+            Radius: SafeR,
             Life,
             MaxLife: Life,
             Color: [Color[0], Color[1], Color[2]],
             Density,
-            Soft: Heavy ? 0.78 : Shape.SoftBias,
+            Soft: Heavy ? 0.82 : Shape.SoftBias,
             Heat: 0.0,
             Mode: 0,
             Shape
@@ -442,16 +469,16 @@ EmitGlassShatter(Vessel) {
 
     EmitSpark(VesselId, X, Y, Z) {
         if (this.Sparks.length > 300) return
-        const Shape = this.#CreateProceduralShape("Spark")
-        const Speed = 1.3 + this.#HashSeed(Shape.Seed * 41) * 2.6
+        const Shape = this.CreateProceduralShape("Spark")
+        const Speed = 1.3 + this.HashSeed(Shape.Seed * 41) * 2.6
         const Angle = Shape.PhaseA
-        const Life = 0.36 + this.#HashSeed(Shape.Seed * 43) * 0.50
+        const Life = 0.36 + this.HashSeed(Shape.Seed * 43) * 0.50
         this.Sparks.push({
             VesselId, X, Y, Z,
             Vx: Math.cos(Angle) * Speed * 0.55,
             Vy: 1.85 + Math.random() * 2.8,
             Vz: Math.sin(Angle) * Speed * 0.55,
-            Size: 0.019 + this.#HashSeed(Shape.Seed * 53) * 0.022,
+            Size: 0.019 + this.HashSeed(Shape.Seed * 53) * 0.022,
             Life,
             MaxLife: Life,
             Heat: 1.0,
@@ -464,15 +491,15 @@ EmitGlassShatter(Vessel) {
 
     EmitFlame(VesselId, X, Y, Z, Blue = false, Scale = 1, Tint = null) {
         if (this.Flames.length > 260) return
-        const Shape = this.#CreateProceduralShape("Flame")
-        const Life = 0.36 + this.#HashSeed(Shape.Seed * 59) * 0.32
+        const Shape = this.CreateProceduralShape("Flame")
+        const Life = 0.36 + this.HashSeed(Shape.Seed * 59) * 0.32
         this.Flames.push({
             VesselId,
             X, Y, Z,
             Vx: (Math.random() - 0.5) * 0.12,
             Vy: 0.56 + Math.random() * 0.70,
             Vz: (Math.random() - 0.5) * 0.12,
-            Radius: (0.056 + this.#HashSeed(Shape.Seed * 61) * 0.048) * Scale,
+            Radius: (0.056 + this.HashSeed(Shape.Seed * 61) * 0.048) * Scale,
             Life,
             MaxLife: Life,
             Blue,
@@ -507,21 +534,38 @@ EmitGlassShatter(Vessel) {
 
     EmitSmoke(X, Y, Z, Color = [0.55, 0.58, 0.62], Strength = 1, VesselId = -1) {
         if (this.Smoke.length > 480) return
+        const Vessel = VesselId !== -1 ? this.VesselMap.get(VesselId) : null
         const N = 2 + (Math.random() < Strength * 0.7 ? 1 : 0)
         for (let I = 0; I < N; I++) {
-            const Shape = this.#CreateProceduralShape("Smoke")
-            const Life = 1.65 + this.#HashSeed(Shape.Seed * 67) * 2.0
+            const Shape = this.CreateProceduralShape("Smoke")
+            const Life = 1.65 + this.HashSeed(Shape.Seed * 67) * 2.0
             const OffsetAng = Shape.PhaseA + I * 2.094
-            const OffsetRad = (VesselId === -1 ? 0.045 : 0.022) * this.#HashSeed(Shape.Seed * 73)
+            let SafeR = (VesselId === -1 ? 0.062 : 0.042) + this.HashSeed(Shape.Seed * 79) * 0.052
+            let Px = X + Math.cos(OffsetAng) * (VesselId === -1 ? 0.045 : 0.018)
+            let Py = Y + Math.random() * 0.035
+            let Pz = Z + Math.sin(OffsetAng) * (VesselId === -1 ? 0.045 : 0.018)
+            if (Vessel && !Vessel.IsDestroyed) {
+                const Layout = Vessel.GetLayerLayout()
+                const FloorY = this.VesselGasFloor(Vessel, Layout)
+                const InnerR = this.RadiusAtUnscaled(Vessel, Py)
+                SafeR = Math.min(SafeR, InnerR * 0.72)
+                Py = Math.max(Py, FloorY + SafeR * 0.68)
+                const MaxC = Math.max(0.002, InnerR - SafeR * 0.85)
+                const H = Math.hypot(Px, Pz)
+                if (H > MaxC && H > 1e-5) {
+                    Px = (Px / H) * MaxC
+                    Pz = (Pz / H) * MaxC
+                }
+            }
             this.Smoke.push({
                 VesselId,
-                X: X + Math.cos(OffsetAng) * OffsetRad,
-                Y: Y + Math.random() * 0.035,
-                Z: Z + Math.sin(OffsetAng) * OffsetRad,
-                Vx: (Math.random() - 0.5) * 0.13,
+                X: Px,
+                Y: Py,
+                Z: Pz,
+                Vx: (Math.random() - 0.5) * 0.11,
                 Vy: 0.29 + Math.random() * 0.40,
-                Vz: (Math.random() - 0.5) * 0.13,
-                Radius: (VesselId === -1 ? 0.062 : 0.042) + this.#HashSeed(Shape.Seed * 79) * 0.068,
+                Vz: (Math.random() - 0.5) * 0.11,
+                Radius: SafeR,
                 Life,
                 MaxLife: Life,
                 Color: [Color[0], Color[1], Color[2]],
@@ -535,23 +579,43 @@ EmitGlassShatter(Vessel) {
 
     EmitVapour(VesselId, X, Y, Z, Color = [0.92, 0.95, 0.99], Scale = 1.0, Density = 0.6) {
         if (this.Vapour.length > 420) return
-        const Shape = this.#CreateProceduralShape("Vapour")
-        const Life = 1.05 + this.#HashSeed(Shape.Seed * 83) * 1.2
+        const Shape = this.CreateProceduralShape("Vapour")
+        const Life = 1.05 + this.HashSeed(Shape.Seed * 83) * 1.2
         const Heavy = Density > 1.4
+        let SafeR = (0.040 + this.HashSeed(Shape.Seed * 89) * 0.048) * Scale
+        let Px = X + Math.cos(Shape.PhaseA) * 0.014
+        let Py = Y
+        let Pz = Z + Math.sin(Shape.PhaseA) * 0.014
+        if (VesselId !== -1) {
+            const Vessel = this.VesselMap.get(VesselId)
+            if (Vessel && !Vessel.IsDestroyed) {
+                const Layout = Vessel.GetLayerLayout()
+                const FloorY = this.VesselGasFloor(Vessel, Layout)
+                const InnerR = this.RadiusAtUnscaled(Vessel, Py)
+                SafeR = Math.min(SafeR, InnerR * 0.72)
+                Py = Math.max(Py, FloorY + SafeR * 0.68)
+                const MaxC = Math.max(0.002, InnerR - SafeR * 0.85)
+                const H = Math.hypot(Px, Pz)
+                if (H > MaxC && H > 1e-5) {
+                    Px = (Px / H) * MaxC
+                    Pz = (Pz / H) * MaxC
+                }
+            }
+        }
         this.Vapour.push({
             VesselId,
-            X: X + Math.cos(Shape.PhaseA) * 0.018,
-            Y,
-            Z: Z + Math.sin(Shape.PhaseA) * 0.018,
-            Vx: (Math.random() - 0.5) * 0.09,
-            Vy: Heavy ? (0.08 + Math.random() * 0.13) : (0.32 + Math.random() * 0.45),
-            Vz: (Math.random() - 0.5) * 0.09,
-            Radius: (0.042 + this.#HashSeed(Shape.Seed * 89) * 0.052) * Scale,
+            X: Px,
+            Y: Py,
+            Z: Pz,
+            Vx: (Math.random() - 0.5) * 0.08,
+            Vy: Heavy ? (0.04 + Math.random() * 0.10) : (0.32 + Math.random() * 0.45),
+            Vz: (Math.random() - 0.5) * 0.08,
+            Radius: SafeR,
             Life,
             MaxLife: Life,
             Color: [Color[0], Color[1], Color[2]],
             Density,
-            Soft: Heavy ? 0.78 : Shape.SoftBias,
+            Soft: Heavy ? 0.82 : Shape.SoftBias,
             Heat: 0.0,
             Mode: 0,
             Shape
@@ -577,7 +641,7 @@ EmitGlassShatter(Vessel) {
             if (G.Volume > 0.5) {
                 this.EmitSmoke(
                     Vessel.Position[0],
-                    Vessel.Position[1] + Vessel.EffectiveHeight + 0.04,
+                    Vessel.Position[1] + Vessel.EffectiveHeight + 0.06,
                     Vessel.Position[2],
                     [G.R, G.G, G.B],
                     Math.min(1.5, G.Volume / 25),
@@ -589,11 +653,11 @@ EmitGlassShatter(Vessel) {
 
     EmitPourDrop(X, Y, Z, Vx, Vy, Vz, Color, IsSolid = false) {
         if (this.PourDrops.length > 480) return
-        const Shape = this.#CreateProceduralShape(IsSolid ? "SolidGrain" : "LiquidDrop")
-        const Life = 0.78 + this.#HashSeed(Shape.Seed * 101) * 0.68
+        const Shape = this.CreateProceduralShape(IsSolid ? "SolidGrain" : "LiquidDrop")
+        const Life = 0.78 + this.HashSeed(Shape.Seed * 101) * 0.68
         this.PourDrops.push({
             X, Y, Z, Vx, Vy, Vz,
-            Radius: IsSolid ? 0.034 + this.#HashSeed(Shape.Seed * 103) * 0.030 : 0.023 + this.#HashSeed(Shape.Seed * 107) * 0.022,
+            Radius: IsSolid ? 0.034 + this.HashSeed(Shape.Seed * 103) * 0.030 : 0.023 + this.HashSeed(Shape.Seed * 107) * 0.022,
             Life,
             MaxLife: Life,
             Color,
@@ -609,7 +673,7 @@ EmitGlassShatter(Vessel) {
     }
 
     EmitValveDrop(X, Y, Z, Color, Radius, Packet, DestId, KillY) {
-        const Shape = this.#CreateProceduralShape("LiquidDrop")
+        const Shape = this.CreateProceduralShape("LiquidDrop")
         const Life = 2.5
         this.PourDrops.push({
             X, Y, Z,
@@ -635,10 +699,10 @@ EmitGlassShatter(Vessel) {
         const Smoke = Math.floor(12 * Power)
         const GoldenAngle = 2.39996323
         for (let I = 0; I < Sparks; I++) {
-            const Shape = this.#CreateProceduralShape("Spark")
+            const Shape = this.CreateProceduralShape("Spark")
             const A = I * GoldenAngle + Shape.PhaseA * 0.25
-            const Sp = (2.7 + this.#HashSeed(Shape.Seed * 109) * 5.4) * Power
-            const Life = 0.45 + this.#HashSeed(Shape.Seed * 113) * 0.65
+            const Sp = (2.7 + this.HashSeed(Shape.Seed * 109) * 5.4) * Power
+            const Life = 0.45 + this.HashSeed(Shape.Seed * 113) * 0.65
             this.Sparks.push({
                 VesselId: -1,
                 X: X + Math.cos(A) * 0.035,
@@ -647,7 +711,7 @@ EmitGlassShatter(Vessel) {
                 Vx: Math.cos(A) * Sp,
                 Vy: 2.5 + Math.random() * 4.6 * Power,
                 Vz: Math.sin(A) * Sp,
-                Size: 0.03 + this.#HashSeed(Shape.Seed * 127) * 0.035,
+                Size: 0.03 + this.HashSeed(Shape.Seed * 127) * 0.035,
                 Life,
                 MaxLife: Life,
                 Heat: 1.0,
@@ -691,19 +755,25 @@ EmitGlassShatter(Vessel) {
         }
     }
 
-    #RadiusAtUnscaled(Vessel, LocalY) {
+    RadiusAtUnscaled(Vessel, LocalY) {
         const H = Math.max(0.01, Vessel.Height)
         const T = Math.max(0, Math.min(1, LocalY / H))
-        return Math.max(0.015, Vessel.RadiusAt(T) - 0.024)
+        return Math.max(0.015, Vessel.RadiusAt(T) - 0.026)
     }
 
-    #RadiusAtWorld(Vessel, LocalWorldY) {
+    RadiusAtWorld(Vessel, LocalWorldY) {
         const H = Math.max(0.01, Vessel.EffectiveHeight)
         const T = Math.max(0, Math.min(1, LocalWorldY / H))
-        return Math.max(0.02, Vessel.RadiusAt(T) * Vessel.EffectiveScaleX * 0.94)
+        return Math.max(0.02, Vessel.RadiusAt(T) * Vessel.EffectiveScaleX)
     }
 
-    #CollideLocal(Vessel, P, MaxYFrac = 0.98) {
+    VesselGasFloor(Vessel, Layout) {
+        const SolidFloor = (Layout?.SolidTopT ?? 0.03) * Vessel.Height
+        const LiqFloor = Layout?.HasLiquid ? Layout.LiquidTopT * Vessel.Height : 0.03
+        return Math.max(0.03, SolidFloor, LiqFloor)
+    }
+
+    CollideLocal(Vessel, P, MaxYFrac = 0.98) {
         const Floor = 0.03
         if (P.Y < Floor) {
             P.Y = Floor
@@ -716,7 +786,7 @@ EmitGlassShatter(Vessel) {
             P.Y = MaxY
             P.Vy = Math.min(0, P.Vy) * 0.40
         }
-        const MaxR = this.#RadiusAtUnscaled(Vessel, P.Y)
+        const MaxR = this.RadiusAtUnscaled(Vessel, P.Y)
         const Horiz = Math.hypot(P.X, P.Z)
         if (Horiz > MaxR && Horiz > 1e-5) {
             const S = MaxR / Horiz
@@ -735,91 +805,108 @@ EmitGlassShatter(Vessel) {
         }
     }
 
-    #DeflectWorldGas(P) {
+    DeflectWorldGas(P) {
+        const RPad = (P.Radius || 0.05) * 0.92
         for (const V of this.Physics.Vessels) {
             if (V.IsDestroyed) continue
             const Lx = P.X - V.Position[0]
             const Ly = P.Y - V.Position[1]
             const Lz = P.Z - V.Position[2]
-            const ExtraH = V.HasBalloon ? (0.24 + V.BalloonInflation * 0.56) : V.Sealed ? 0.12 : 0
-            if (Ly < 0 || Ly > V.EffectiveHeight + ExtraH) continue
-            let MaxR = 0
+            const ExtraH = V.HasBalloon ? (0.24 + V.BalloonInflation * 0.56) : V.Sealed ? 0.14 : RPad * 0.7
+            if (Ly < -RPad || Ly > V.EffectiveHeight + ExtraH) continue
+            let OuterR = 0
             if (Ly <= V.EffectiveHeight) {
-                MaxR = this.#RadiusAtWorld(V, Ly) + 0.04
+                OuterR = this.RadiusAtWorld(V, Math.max(0, Ly)) + RPad
             } else if (V.HasBalloon) {
-                MaxR = (0.10 + V.BalloonInflation * 0.26) * V.EffectiveScaleX + 0.04
+                OuterR = (0.10 + V.BalloonInflation * 0.26) * V.EffectiveScaleX + RPad
             } else if (V.Sealed) {
-                MaxR = V.EffectiveNeckRadius * 1.12
+                OuterR = V.EffectiveNeckRadius * 1.12 + RPad * 0.6
+            } else {
+                OuterR = V.EffectiveTopRadius + RPad
             }
             const Horiz = Math.hypot(Lx, Lz)
-            if (Horiz < MaxR && MaxR > 0.01) {
-                const Push = MaxR / Math.max(Horiz, 1e-4)
-                P.X = V.Position[0] + Lx * Push
-                P.Z = V.Position[2] + Lz * Push
-                P.Vx *= 0.5
-                P.Vz *= 0.5
-                P.Vy *= 0.85
-            }
-        }
-        if (P.Y < 0.03) {
-            P.Y = 0.03
-            P.Vy = Math.abs(P.Vy) * 0.15
-            P.Vx += (Math.random() - 0.5) * 0.15
-            P.Vz += (Math.random() - 0.5) * 0.15
-        }
-    }
-
-    #StepVesselConfinedGas(P, Vessel, Dt) {
-        const IsSealed = Vessel.Sealed || Vessel.HasBalloon
-        const CeilingY = Vessel.Height * 0.91
-        const FloorY = 0.05
-        if (IsSealed) {
-            if (P.Y >= CeilingY) {
-                P.Y = CeilingY
-                P.Vy = -Math.abs(P.Vy) * 0.35 - 0.05
-                P.Vx += (Math.random() - 0.5) * 0.25
-                P.Vz += (Math.random() - 0.5) * 0.25
-            }
-            if (P.Y < FloorY) {
-                P.Y = FloorY
-                P.Vy = Math.abs(P.Vy) * 0.3
-            }
-            const MaxR = this.#RadiusAtUnscaled(Vessel, P.Y)
-            const Horiz = Math.hypot(P.X, P.Z)
-            if (Horiz > MaxR && Horiz > 1e-5) {
-                const S = MaxR / Horiz
-                P.X *= S
-                P.Z *= S
-                P.Vx *= -0.4
-                P.Vz *= -0.4
-            }
-        } else {
-            if (P.Y >= Vessel.Height * 0.98) {
-                const Mat4 = globalThis.Mat4
-                Mat4.ComposeVessel(this.TmpModel, Vessel.Position, Vessel.Tilt, Vessel.EffectiveHeight * 0.45, Vessel.EffectiveScaleX, Vessel.EffectiveScaleY)
-                const Wp = Mat4.TransformPoint(this.TmpModel, P.X, P.Y, P.Z)
-                P.VesselId = -1
-                P.X = Wp[0]
-                P.Y = Wp[1]
-                P.Z = Wp[2]
-                P.Vx *= Vessel.EffectiveScaleX
-                P.Vy *= Vessel.EffectiveScaleY
-                P.Vz *= Vessel.EffectiveScaleX
-            } else {
-                const MaxR = this.#RadiusAtUnscaled(Vessel, P.Y)
-                const Horiz = Math.hypot(P.X, P.Z)
-                if (Horiz > MaxR && Horiz > 1e-5) {
-                    const S = MaxR / Horiz
-                    P.X *= S
-                    P.Z *= S
-                    P.Vx *= 0.4
-                    P.Vz *= 0.4
+            if (Horiz < OuterR && OuterR > 0.01) {
+                if (!V.Sealed && !V.HasBalloon && Ly > V.EffectiveHeight * 0.86) {
+                    const TopCap = V.Position[1] + V.EffectiveHeight + RPad * 0.72
+                    if (P.Y < TopCap) P.Y = TopCap
+                    P.Vy = Math.max(0.02, P.Vy * 0.4)
+                } else {
+                    const Nx = Horiz > 1e-4 ? Lx / Horiz : 1
+                    const Nz = Horiz > 1e-4 ? Lz / Horiz : 0
+                    P.X = V.Position[0] + Nx * OuterR
+                    P.Z = V.Position[2] + Nz * OuterR
+                    const Vn = P.Vx * Nx + P.Vz * Nz
+                    if (Vn < 0) {
+                        P.Vx -= Vn * Nx * 1.2
+                        P.Vz -= Vn * Nz * 1.2
+                    }
+                    P.Vx *= 0.65
+                    P.Vz *= 0.65
                 }
             }
         }
+        const FloorPad = RPad * 0.65
+        if (P.Y < FloorPad) {
+            P.Y = FloorPad
+            P.Vy = Math.max(0, Math.abs(P.Vy) * 0.12)
+            P.Vx += (Math.random() - 0.5) * 0.08
+            P.Vz += (Math.random() - 0.5) * 0.08
+        }
     }
 
-    #CollideWorldDrop(D, Dt) {
+    StepVesselConfinedGas(P, Vessel, Layout, Dt) {
+        const IsSealed = Vessel.Sealed || Vessel.HasBalloon
+        const CeilingY = IsSealed ? Vessel.Height * 0.90 : Vessel.Height * 0.96
+        const FloorY = this.VesselGasFloor(Vessel, Layout)
+        const InnerAtY = this.RadiusAtUnscaled(Vessel, P.Y)
+        const SafeR = Math.min(P.Radius, Math.max(0.012, InnerAtY * 0.78))
+        const MinY = Math.min(CeilingY - 0.01, FloorY + SafeR * 0.65)
+
+        if (P.Y < MinY) {
+            P.Y = MinY
+            P.Vy = Math.max(0, P.Vy * 0.15)
+        }
+
+        if (IsSealed) {
+            if (P.Y >= CeilingY - SafeR * 0.45) {
+                P.Y = CeilingY - SafeR * 0.45
+                P.Vy = -Math.abs(P.Vy) * 0.35 - 0.04
+                P.Vx += (Math.random() - 0.5) * 0.20
+                P.Vz += (Math.random() - 0.5) * 0.20
+            }
+        } else if (P.Y >= CeilingY) {
+            const Mat4 = globalThis.Mat4
+            Mat4.ComposeVessel(this.TmpModel, Vessel.Position, Vessel.Tilt, Vessel.EffectiveHeight * 0.45, Vessel.EffectiveScaleX, Vessel.EffectiveScaleY)
+            const Wp = Mat4.TransformPoint(this.TmpModel, P.X, P.Y, P.Z)
+            P.VesselId = -1
+            P.X = Wp[0]
+            P.Y = Math.max(Vessel.Position[1] + Vessel.EffectiveHeight + SafeR * 0.65, Wp[1])
+            P.Z = Wp[2]
+            P.Vx *= Vessel.EffectiveScaleX
+            P.Vy *= Vessel.EffectiveScaleY
+            P.Vz *= Vessel.EffectiveScaleX
+            return
+        }
+
+        const MaxR = Math.max(0.002, InnerAtY - SafeR * 0.85)
+        const Horiz = Math.hypot(P.X, P.Z)
+        if (Horiz > MaxR && Horiz > 1e-5) {
+            const S = MaxR / Horiz
+            P.X *= S
+            P.Z *= S
+            const Nx = P.X / Math.max(MaxR, 1e-5)
+            const Nz = P.Z / Math.max(MaxR, 1e-5)
+            const Vn = P.Vx * Nx + P.Vz * Nz
+            if (Vn > 0) {
+                P.Vx -= Vn * Nx * 1.4
+                P.Vz -= Vn * Nz * 1.4
+            }
+            P.Vx *= 0.65
+            P.Vz *= 0.65
+        }
+    }
+
+    CollideWorldDrop(D, Dt) {
         if (D.Y < 0.02) {
             D.Y = 0.02
             D.Vy *= -0.28
@@ -833,13 +920,13 @@ EmitGlassShatter(Vessel) {
             const Ly = D.Y - V.Position[1]
             const Lz = D.Z - V.Position[2]
             if (Ly < -0.05 || Ly > V.EffectiveHeight + 0.15) continue
-            const MaxR = this.#RadiusAtWorld(V, Math.max(0, Ly)) + 0.04
+            const MaxR = this.RadiusAtWorld(V, Math.max(0, Ly)) * 0.94 + 0.04
             const Horiz = Math.hypot(Lx, Lz)
             if (Horiz < MaxR && Ly > 0 && Ly < V.EffectiveHeight) {
                 const Sx = Math.max(0.1, V.EffectiveScaleX)
                 const Sy = Math.max(0.1, V.EffectiveScaleY)
                 const Local = { X: Lx / Sx, Y: Ly / Sy, Z: Lz / Sx, Vx: D.Vx / Sx, Vy: D.Vy / Sy, Vz: D.Vz / Sx, IsSolid: D.IsSolid }
-                this.#CollideLocal(V, Local)
+                this.CollideLocal(V, Local)
                 D.X = V.Position[0] + Local.X * Sx
                 D.Y = V.Position[1] + Local.Y * Sy
                 D.Z = V.Position[2] + Local.Z * Sx
@@ -868,9 +955,9 @@ EmitGlassShatter(Vessel) {
             }
             const LiquidTopY = Layout.LiquidTopT * Vessel.Height
             const SolidFloorY = Math.max(0.028, Layout.SolidTopT) * Vessel.Height
-            const Shape = B.Shape || this.#CreateProceduralShape("Bubble")
+            const Shape = B.Shape || this.CreateProceduralShape("Bubble")
             B.Wobble += Dt * (8.5 + Shape.CurlRate)
-            const Turb = this.#ComputeLocalTurbulence(Shape, Time, 2.2)
+            const Turb = this.ComputeLocalTurbulence(Shape, Time, 2.2)
             B.Vx += (Math.sin(B.Wobble * 1.7) * 0.16 + Turb[0]) * Dt
             B.Vz += (Math.cos(B.Wobble * 1.3) * 0.16 + Turb[2]) * Dt
             B.Vy += (0.95 - B.Vy * 0.55) * Dt
@@ -892,7 +979,7 @@ EmitGlassShatter(Vessel) {
             B.Stretch = 1.0 + Math.min(0.45, B.Vy * 0.15)
             B.Life -= Dt * 0.35
             if (B.Y < SolidFloorY) B.Y = SolidFloorY
-            this.#CollideLocal(Vessel, B)
+            this.CollideLocal(Vessel, B)
             if (B.Y >= LiquidTopY - 0.008) {
                 const SurfR = Math.max(0.02, Vessel.RadiusAt(Layout.LiquidTopT) - 0.016)
                 Vessel.AddRipple(B.X / SurfR, B.Z / SurfR, Math.min(0.018, B.Radius * 0.52), Time)
@@ -908,8 +995,8 @@ EmitGlassShatter(Vessel) {
         for (let I = this.Sparks.length - 1; I >= 0; I--) {
             const S = this.Sparks[I]
             const Vessel = Map.get(S.VesselId)
-            const Shape = S.Shape || this.#CreateProceduralShape("Spark")
-            const Turb = this.#ComputeLocalTurbulence(Shape, Time, 1.4)
+            const Shape = S.Shape || this.CreateProceduralShape("Spark")
+            const Turb = this.ComputeLocalTurbulence(Shape, Time, 1.4)
             S.Vy -= 11.5 * Dt
             S.Vx = S.Vx * (1 - 1.4 * Dt) + Turb[0] * Dt
             S.Vz = S.Vz * (1 - 1.4 * Dt) + Turb[2] * Dt
@@ -918,7 +1005,7 @@ EmitGlassShatter(Vessel) {
             S.Z += S.Vz * Dt
             S.Life -= Dt
             S.Heat = Math.max(0, S.Heat - Dt * 1.3)
-            if (Vessel && !Vessel.IsDestroyed) this.#CollideLocal(Vessel, S)
+            if (Vessel && !Vessel.IsDestroyed) this.CollideLocal(Vessel, S)
             if (S.Y < 0.02) { S.Y = 0.02; S.Vy *= -0.2; S.Life -= Dt }
             if (S.Life <= 0) this.Sparks.splice(I, 1)
         }
@@ -929,8 +1016,8 @@ EmitGlassShatter(Vessel) {
                 const Vessel = Map.get(F.VesselId)
                 if (!Vessel || Vessel.IsDestroyed) { this.Flames.splice(I, 1); continue }
             }
-            const Shape = F.Shape || this.#CreateProceduralShape("Flame")
-            const Turb = this.#ComputeLocalTurbulence(Shape, Time, 2.8)
+            const Shape = F.Shape || this.CreateProceduralShape("Flame")
+            const Turb = this.ComputeLocalTurbulence(Shape, Time, 2.8)
             F.Vx += (Turb[0] + (Math.random() - 0.5) * 0.45) * Dt
             F.Vz += (Turb[2] + (Math.random() - 0.5) * 0.45) * Dt
             F.Vy += (0.8 + Turb[1]) * Dt
@@ -952,13 +1039,13 @@ EmitGlassShatter(Vessel) {
             if (F.Grounded) {
                 F.X += F.Vx * Dt
                 F.Z += F.Vz * Dt
-                const Damp = Math.max(0, 1 - 6 * Dt)
+                const Damp = Math.max(0, 1 - 5.2 * Dt)
                 F.Vx *= Damp
                 F.Vz *= Damp
                 continue
             }
-            F.Vy -= 4.2 * Dt
-            const Drag = Math.max(0, 1 - 1.1 * Dt)
+            F.Vy -= 2.8 * Dt
+            const Drag = Math.max(0, 1 - 2.6 * Dt)
             F.Vx *= Drag
             F.Vz *= Drag
             F.X += F.Vx * Dt
@@ -967,25 +1054,25 @@ EmitGlassShatter(Vessel) {
             for (const V of this.Physics.Vessels) {
                 if (V.IsDestroyed) continue
                 const Ly = F.Y - V.Position[1]
-                if (Ly < 0 || Ly > V.EffectiveHeight) continue
+                if (Ly < 0 || Ly > V.EffectiveHeight + 0.06) continue
                 const Lx = F.X - V.Position[0]
                 const Lz = F.Z - V.Position[2]
-                const Reach = this.#RadiusAtWorld(V, Ly) + F.Radius * 0.7
+                const Reach = this.RadiusAtWorld(V, Math.min(V.EffectiveHeight, Ly)) + F.Radius * 0.72
                 const H = Math.hypot(Lx, Lz)
                 if (H >= Reach) continue
                 const Nx = H > 1e-4 ? Lx / H : 1
                 const Nz = H > 1e-4 ? Lz / H : 0
                 F.X = V.Position[0] + Nx * Reach
                 F.Z = V.Position[2] + Nz * Reach
-                F.Vx = F.Vx * 0.4 + Nx * 0.35
-                F.Vz = F.Vz * 0.4 + Nz * 0.35
-                F.Vy *= Math.max(0, 1 - 3 * Dt)
+                F.Vx = F.Vx * 0.35 + Nx * 0.24
+                F.Vz = F.Vz * 0.35 + Nz * 0.24
+                F.Vy = Math.max(-0.55, F.Vy * Math.max(0, 1 - 4.5 * Dt))
             }
-            const Rest = F.Radius * 0.6
+            const Rest = F.Radius * 0.66
             if (F.Y < Rest) {
                 F.Y = Rest
-                F.Vx *= 0.35
-                F.Vz *= 0.35
+                F.Vx *= 0.45
+                F.Vz *= 0.45
                 F.Vy = 0
                 F.Grounded = true
             }
@@ -1034,7 +1121,7 @@ EmitGlassShatter(Vessel) {
                 this.Shards.splice(I, 1)
                 continue
             }
-            const Rest = S.Size * 0.07 + 0.012
+            const Rest = S.Size * 0.08 + 0.012
             if (!S.Grounded) {
                 S.Vy -= 9.8 * Dt
                 S.Vx *= 1 - 0.15 * Dt
@@ -1048,19 +1135,19 @@ EmitGlassShatter(Vessel) {
                 if (S.Y < Rest) {
                     S.Y = Rest
                     if (S.Vy < -0.9) {
-                        S.Vy = -S.Vy * 0.3
-                        S.Vx *= 0.6
-                        S.Vz *= 0.6
-                        S.TiltV *= 0.5
-                        S.SpinV *= 0.5
-                        S.YawV *= 0.6
+                        S.Vy = -S.Vy * 0.25
+                        S.Vx *= 0.55
+                        S.Vz *= 0.55
+                        S.TiltV *= 0.4
+                        S.SpinV *= 0.4
+                        S.YawV *= 0.5
                     } else {
                         S.Vy = 0
                         S.Grounded = true
                     }
                 }
             } else {
-                const K = Math.min(1, Dt * 9)
+                const K = Math.min(1, Dt * 11)
                 const Drag = Math.max(0, 1 - 4 * Dt)
                 S.Vx *= Drag
                 S.Vz *= Drag
@@ -1082,24 +1169,25 @@ EmitGlassShatter(Vessel) {
 
         for (let I = this.Smoke.length - 1; I >= 0; I--) {
             const S = this.Smoke[I]
-            const Shape = S.Shape || this.#CreateProceduralShape("Smoke")
-            const Turb = this.#ComputeLocalTurbulence(Shape, Time, 1.5)
-            S.Vx += (Turb[0] + (Math.random() - 0.5) * 0.16) * Dt
-            S.Vz += (Turb[2] + (Math.random() - 0.5) * 0.16) * Dt
+            const Shape = S.Shape || this.CreateProceduralShape("Smoke")
+            const Turb = this.ComputeLocalTurbulence(Shape, Time, 1.5)
+            S.Vx += (Turb[0] + (Math.random() - 0.5) * 0.14) * Dt
+            S.Vz += (Turb[2] + (Math.random() - 0.5) * 0.14) * Dt
             S.Vy += (0.20 + Turb[1] * 0.4) * Dt
             S.X += S.Vx * Dt
             S.Y += S.Vy * Dt
             S.Z += S.Vz * Dt
-            S.Radius += Dt * 0.045
+            if (S.VesselId === -1) S.Radius += Dt * 0.045
             S.Vx *= (1 - 0.45 * Dt)
             S.Vz *= (1 - 0.45 * Dt)
             S.Life -= Dt * 0.45
             if (S.VesselId !== -1) {
                 const Vessel = Map.get(S.VesselId)
+                const Layout = this.LayoutCache.get(S.VesselId)
                 if (!Vessel || Vessel.IsDestroyed) { this.Smoke.splice(I, 1); continue }
-                this.#StepVesselConfinedGas(S, Vessel, Dt)
+                this.StepVesselConfinedGas(S, Vessel, Layout, Dt)
             } else {
-                this.#DeflectWorldGas(S)
+                this.DeflectWorldGas(S)
             }
             if (S.Life <= 0 || S.Y > 5) this.Smoke.splice(I, 1)
         }
@@ -1107,24 +1195,25 @@ EmitGlassShatter(Vessel) {
         for (let I = this.Vapour.length - 1; I >= 0; I--) {
             const Vp = this.Vapour[I]
             const Vessel = Vp.VesselId !== -1 ? Map.get(Vp.VesselId) : null
+            const Layout = Vp.VesselId !== -1 ? this.LayoutCache.get(Vp.VesselId) : null
             const Heavy = (Vp.Density ?? 0.6) > 1.4
-            const Shape = Vp.Shape || this.#CreateProceduralShape("Vapour")
-            const Turb = this.#ComputeLocalTurbulence(Shape, Time, 1.2)
-            Vp.Vx += (Turb[0] + (Math.random() - 0.5) * 0.10) * Dt
-            Vp.Vz += (Turb[2] + (Math.random() - 0.5) * 0.10) * Dt
-            Vp.Vy += (Heavy ? -0.24 : 0.28) * Dt
+            const Shape = Vp.Shape || this.CreateProceduralShape("Vapour")
+            const Turb = this.ComputeLocalTurbulence(Shape, Time, 1.0)
+            Vp.Vx += (Turb[0] + (Math.random() - 0.5) * 0.08) * Dt
+            Vp.Vz += (Turb[2] + (Math.random() - 0.5) * 0.08) * Dt
+            Vp.Vy += (Heavy ? -0.14 : 0.28) * Dt
             Vp.X += Vp.Vx * Dt
             Vp.Y += Vp.Vy * Dt
             Vp.Z += Vp.Vz * Dt
-            Vp.Radius += Dt * 0.03
-            Vp.Vx *= (1 - 0.4 * Dt)
-            Vp.Vz *= (1 - 0.4 * Dt)
-            Vp.Life -= Dt * 0.58
+            if (Vp.VesselId === -1) Vp.Radius += Dt * 0.025
+            Vp.Vx *= (1 - 0.45 * Dt)
+            Vp.Vz *= (1 - 0.45 * Dt)
+            Vp.Life -= Dt * (Heavy ? 0.42 : 0.58)
             if (Vp.VesselId !== -1) {
                 if (!Vessel || Vessel.IsDestroyed) { this.Vapour.splice(I, 1); continue }
-                this.#StepVesselConfinedGas(Vp, Vessel, Dt)
+                this.StepVesselConfinedGas(Vp, Vessel, Layout, Dt)
             } else {
-                this.#DeflectWorldGas(Vp)
+                this.DeflectWorldGas(Vp)
             }
             if (Vp.Life <= 0 || Vp.Y > 5) this.Vapour.splice(I, 1)
         }
@@ -1143,7 +1232,7 @@ EmitGlassShatter(Vessel) {
                 }
                 continue
             }
-            this.#CollideWorldDrop(D, Dt)
+            this.CollideWorldDrop(D, Dt)
             if (D.Life <= 0 || D.Y < -0.3) this.PourDrops.splice(I, 1)
         }
     }
@@ -1196,10 +1285,10 @@ EmitGlassShatter(Vessel) {
             if (Count >= Max) break
             const Wp = Mat4.TransformPoint(this.TmpModel, B.X, B.Y, B.Z)
             const Life = Math.max(0, B.Life / (B.MaxLife || 1))
-            const Shape = B.Shape || this.#CreateProceduralShape("Bubble")
+            const Shape = B.Shape || this.CreateProceduralShape("Bubble")
             const Speed = Math.hypot(B.Vx, B.Vy, B.Vz)
-            const ProcRad = this.#EvaluateProceduralRadius(Shape, B.Radius * ScaleRad * (0.85 + 0.15 * (1 - Life)), Life, Speed, Time)
-            const ProcSoft = this.#EvaluateProceduralSoftness(Shape, B.Soft ?? 0.25, Life)
+            const ProcRad = this.EvaluateProceduralRadius(Shape, B.Radius * ScaleRad * (0.85 + 0.15 * (1 - Life)), Life, Speed, Time)
+            const ProcSoft = this.EvaluateProceduralSoftness(Shape, B.Soft ?? 0.25, Life)
             const Base = Count * 12
             Out[Base] = Wp[0]
             Out[Base + 1] = Wp[1]
@@ -1226,9 +1315,9 @@ EmitGlassShatter(Vessel) {
         const ScaleRad = Math.min(Vessel.EffectiveScaleX, Vessel.EffectiveScaleY)
         const Push = (Wx, Wy, Wz, Rad, R, G, B, Soft, Heat, LifeFrac, Mode = 0, Shape = null, Speed = 0) => {
             if (Count >= Max) return
-            const ActiveShape = Shape || this.#CreateProceduralShape("Smoke")
-            const ProcRad = this.#EvaluateProceduralRadius(ActiveShape, Rad, LifeFrac, Speed, Time)
-            const ProcSoft = this.#EvaluateProceduralSoftness(ActiveShape, Soft, LifeFrac)
+            const ActiveShape = Shape || this.CreateProceduralShape("Smoke")
+            const ProcRad = this.EvaluateProceduralRadius(ActiveShape, Rad, LifeFrac, Speed, Time)
+            const ProcSoft = this.EvaluateProceduralSoftness(ActiveShape, Soft, LifeFrac)
             const Base = Count * 12
             Out[Base] = Wx
             Out[Base + 1] = Wy
@@ -1249,14 +1338,14 @@ EmitGlassShatter(Vessel) {
             const Wp = Mat4.TransformPoint(this.TmpModel, Vp.X, Vp.Y, Vp.Z)
             const Life = Math.max(0, Vp.Life / (Vp.MaxLife || 1))
             const Speed = Math.hypot(Vp.Vx, Vp.Vy, Vp.Vz)
-            Push(Wp[0], Wp[1], Wp[2], Vp.Radius * ScaleRad * (0.85 + 0.4 * (1 - Life)), Vp.Color[0], Vp.Color[1], Vp.Color[2], Vp.Soft ?? 0.88, 0, Life, 0, Vp.Shape, Speed)
+            Push(Wp[0], Wp[1], Wp[2], Vp.Radius * ScaleRad * (0.85 + 0.25 * (1 - Life)), Vp.Color[0], Vp.Color[1], Vp.Color[2], Vp.Soft ?? 0.88, 0, Life, 0, Vp.Shape, Speed)
         }
         for (const S of this.Smoke) {
             if (S.VesselId !== Vessel.Id) continue
             const Wp = Mat4.TransformPoint(this.TmpModel, S.X, S.Y, S.Z)
             const Life = Math.max(0, S.Life / (S.MaxLife || 1))
             const Speed = Math.hypot(S.Vx, S.Vy, S.Vz)
-            Push(Wp[0], Wp[1], Wp[2], S.Radius * ScaleRad * (0.75 + 0.45 * (1 - Life)), S.Color[0], S.Color[1], S.Color[2], S.Soft ?? 0.92, 0, Life, 0, S.Shape, Speed)
+            Push(Wp[0], Wp[1], Wp[2], S.Radius * ScaleRad * (0.75 + 0.30 * (1 - Life)), S.Color[0], S.Color[1], S.Color[2], S.Soft ?? 0.92, 0, Life, 0, S.Shape, Speed)
         }
         for (const F of this.Flames) {
             if (F.VesselId !== Vessel.Id) continue
@@ -1277,9 +1366,9 @@ EmitGlassShatter(Vessel) {
         const Time = this.Physics.Time || 0
         const Push = (Wx, Wy, Wz, Rad, R, G, B, Soft, Heat, LifeFrac, Mode, Shape = null, Speed = 0) => {
             if (Count >= Max) return
-            const ActiveShape = Shape || this.#CreateProceduralShape("Smoke")
-            const ProcRad = this.#EvaluateProceduralRadius(ActiveShape, Rad, LifeFrac, Speed, Time)
-            const ProcSoft = this.#EvaluateProceduralSoftness(ActiveShape, Soft, LifeFrac)
+            const ActiveShape = Shape || this.CreateProceduralShape("Smoke")
+            const ProcRad = this.EvaluateProceduralRadius(ActiveShape, Rad, LifeFrac, Speed, Time)
+            const ProcSoft = this.EvaluateProceduralSoftness(ActiveShape, Soft, LifeFrac)
             const Base = Count * 12
             Out[Base] = Wx
             Out[Base + 1] = Wy
@@ -1364,13 +1453,14 @@ EmitGlassShatter(Vessel) {
             const Speed = Math.hypot(D.Vx, D.Vy, D.Vz)
             Push(D.X, D.Y, D.Z, D.Radius * (0.75 + 0.35 * Life), D.Color[0], D.Color[1], D.Color[2], D.Soft ?? 0.5, 0, Life, D.Mode || 0, D.Shape, Speed)
         }
+
         for (const F of this.Foam) {
             if (Count >= Max) break
             const Frac = Math.max(0, F.Life / F.MaxLife)
-            let Shrink = Frac < 0.3 ? Frac / 0.3 : 1
+            let Shrink = Frac < 0.22 ? Frac / 0.22 : 1
             Shrink = Shrink * Shrink * (3 - 2 * Shrink)
-            const Grow = Math.min(1, (F.MaxLife - F.Life) / 0.3)
-            const Size = F.Radius * Shrink * (0.35 + 0.65 * Grow) * (F.Grounded ? 1.3 : 1)
+            const Grow = Math.min(1, (F.MaxLife - F.Life) / 0.35)
+            const Size = F.Radius * Shrink * (0.45 + 0.55 * Grow) * (F.Grounded ? 1.25 : 1)
             if (Size < 0.0005) continue
             const Base = Count * 12
             Out[Base] = F.X
@@ -1380,7 +1470,7 @@ EmitGlassShatter(Vessel) {
             Out[Base + 4] = F.R
             Out[Base + 5] = F.G
             Out[Base + 6] = F.B
-            Out[Base + 7] = Math.min(1, Shrink * 1.5)
+            Out[Base + 7] = Math.min(1, Shrink * 1.6)
             Out[Base + 8] = 0.5
             Out[Base + 9] = 5
             Out[Base + 10] = F.Tint
@@ -1411,35 +1501,12 @@ EmitGlassShatter(Vessel) {
             Out[Base + 11] = P.Phase
             Count++
         }
-
-        for (const S of this.Shards) {
-            if (Count >= Max) break
-            const Frac = Math.max(0, S.Life / S.MaxLife)
-            let Shrink = Frac < 0.35 ? Frac / 0.35 : 1
-            Shrink = Shrink * Shrink * (3 - 2 * Shrink)
-            const Size = S.Size * Shrink
-            if (Size < 0.0005) continue
-            const Base = Count * 12
-            Out[Base] = S.X
-            Out[Base + 1] = S.Y
-            Out[Base + 2] = S.Z
-            Out[Base + 3] = Size
-            Out[Base + 4] = S.Aspect
-            Out[Base + 5] = S.Taper
-            Out[Base + 6] = S.Tint
-            Out[Base + 7] = Math.min(1, Shrink * 1.4)
-            Out[Base + 8] = S.Tilt
-            Out[Base + 9] = 4
-            Out[Base + 10] = S.Spin
-            Out[Base + 11] = (((S.Yaw / (Math.PI * 2)) % 1) + 1) % 1
-            Count++
-        }
         return Count
     }
 
     CollectMeshes(Groups) {
         for (const G of Groups.values()) G.Count = 0
-        const Add = (Kind, Variant, X, Y, Z, Rad, Col, Tumble, Phase) => {
+        const Add = (Kind, Variant, X, Y, Z, Rad, Col, Tilt, Spin, YawNorm, Alpha = 1) => {
             const Key = `${Kind}#${Variant}`
             let Group = Groups.get(Key)
             if (!Group) {
@@ -1456,17 +1523,17 @@ EmitGlassShatter(Vessel) {
             D[B + 4] = Col[0]
             D[B + 5] = Col[1]
             D[B + 6] = Col[2]
-            D[B + 7] = 1
-            D[B + 8] = Tumble
+            D[B + 7] = Alpha
+            D[B + 8] = Tilt
             D[B + 9] = 0
-            D[B + 10] = 0
-            D[B + 11] = Phase
+            D[B + 10] = Spin
+            D[B + 11] = YawNorm
             Group.Count++
         }
         for (const D of this.PourDrops) {
             if (!D.MeshKind) continue
             const Life = Math.max(0, D.Life / (D.MaxLife || 1))
-            Add(D.MeshKind, D.Variant, D.X, D.Y, D.Z, D.Radius * (0.75 + 0.35 * Life), D.Color, (D.MaxLife - D.Life) * 6, D.Phase ?? 0)
+            Add(D.MeshKind, D.Variant, D.X, D.Y, D.Z, D.Radius * (0.75 + 0.35 * Life), D.Color, (D.MaxLife - D.Life) * 6, 0, D.Phase ?? 0, 1)
         }
         for (const P of this.Piles) {
             if (!P.MeshKind) continue
@@ -1475,7 +1542,16 @@ EmitGlassShatter(Vessel) {
             Shrink = Shrink * Shrink * (3 - 2 * Shrink)
             const Size = P.Size * Shrink
             if (Size < 0.0005) continue
-            Add(P.MeshKind, P.Variant, P.X, P.Y, P.Z, Size, [P.R, P.G, P.B], 0, P.Phase)
+            Add(P.MeshKind, P.Variant, P.X, P.Y, P.Z, Size, [P.R, P.G, P.B], 0, 0, P.Phase ?? 0, 1)
+        }
+        for (const S of this.Shards) {
+            const Frac = Math.max(0, S.Life / S.MaxLife)
+            let Shrink = Frac < 0.35 ? Frac / 0.35 : 1
+            Shrink = Shrink * Shrink * (3 - 2 * Shrink)
+            const Size = S.Size * Shrink
+            if (Size < 0.0005) continue
+            const YawNorm = (((S.Yaw / (Math.PI * 2)) % 1) + 1) % 1
+            Add("GlassShard", S.Variant ?? 0, S.X, S.Y, S.Z, Size, [0.88, 0.94, 0.98], S.Tilt, S.Spin, YawNorm, Math.min(1, Shrink * 1.5))
         }
     }
 

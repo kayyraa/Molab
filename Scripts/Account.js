@@ -35,7 +35,7 @@ function Sync() {
     Letters.forEach(El => { El.textContent = Letter })
     UserNameEl.textContent = User.Name
     const Count = Cloud.LibraryCount()
-    StatEl.textContent = `${Count} custom chemical${Count === 1 ? "" : "s"} in the library`
+    StatEl.textContent = `${Count} invented chemical${Count === 1 ? "" : "s"} in the library`
 }
 
 function SetMode(Next) {

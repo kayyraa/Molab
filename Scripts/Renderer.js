@@ -2,6 +2,7 @@ const Mat4 = globalThis.Mat4
 const GlApi = globalThis.GlApi
 const Quat = globalThis.Quat
 const BuildGlassShellMesh = (...A) => globalThis.BuildGlassShellMesh(...A)
+const BuildFilterConeMesh = (...A) => globalThis.BuildFilterConeMesh(...A)
 const BuildEquipmentMesh = (...A) => globalThis.BuildEquipmentMesh(...A)
 const BuildCorkMesh = (...A) => globalThis.BuildCorkMesh(...A)
 const BuildBalloonMesh = (...A) => globalThis.BuildBalloonMesh(...A)
@@ -88,6 +89,47 @@ function BuildDiscMesh(Segments = 64) {
     return new Float32Array(Verts)
 }
 
+function BuildFormulaSegments(Parts, StateTag) {
+    const Segs = []
+    for (const Raw of Parts ?? []) {
+        const Part = String(Raw)
+        const Match = Part.match(/^([A-Za-z()]+)-(\d+)$/)
+        if (Match) {
+            Segs.push({ Text: Match[1], Sub: false })
+            Segs.push({ Text: Match[2], Sub: true })
+        } else if (Part.startsWith("-") && /^\-\d+$/.test(Part)) {
+            Segs.push({ Text: Part.slice(1), Sub: true })
+        } else {
+            Segs.push({ Text: Part.replace("-", ""), Sub: false })
+        }
+    }
+    if (StateTag) {
+        Segs.push({ Text: `(${StateTag})`, Sub: true })
+    }
+    return Segs
+}
+
+function DrawRichFormula(Ctx, Parts, StateTag, AnchorX, Y, Align = "right") {
+    const Segs = BuildFormulaSegments(Parts, StateTag)
+    const MainFont = `11.5px "Fragment Mono", monospace`
+    const SubFont = `8.6px "Fragment Mono", monospace`
+    let TotalW = 0
+    for (const Seg of Segs) {
+        Ctx.font = Seg.Sub ? SubFont : MainFont
+        Seg.Width = Ctx.measureText(Seg.Text).width
+        TotalW += Seg.Width
+    }
+    let CursorX = Align === "right" ? AnchorX - TotalW : Align === "center" ? AnchorX - TotalW * 0.5 : AnchorX
+    Ctx.textAlign = "left"
+    for (const Seg of Segs) {
+        Ctx.font = Seg.Sub ? SubFont : MainFont
+        Ctx.fillText(Seg.Text, CursorX, Seg.Sub ? Y + 3.2 : Y)
+        CursorX += Seg.Width
+    }
+    Ctx.font = MainFont
+    return TotalW
+}
+
 globalThis.Renderer = class Renderer {
     Physics = null
     Ready = false
@@ -113,6 +155,7 @@ globalThis.Renderer = class Renderer {
     NormalMatrix = new Float32Array(9)
     ScreenSizeVec = new Float32Array(2)
     StopcockQuat = new Float32Array(4)
+    StirQuat = new Float32Array(4)
     DefaultColorVec = new Float32Array([1, 1, 1])
 
     AoData = new Float32Array(96)
@@ -124,6 +167,7 @@ globalThis.Renderer = class Renderer {
     BubbleInstData = new Float32Array(256 * 12)
     RippleVecs = new Float32Array(24)
     VesselMeshCache = new Map()
+    FilterMeshCache = new Map()
     EquipmentMeshCache = new Map()
     SolidMeshCache = new Map()
     ConnectorMeshCache = new Map()
@@ -180,7 +224,7 @@ globalThis.Renderer = class Renderer {
             fetch("Assets/Shaders/Post.glsl").then(R => R.text())
         ])
         const Inject = (Src, Pass) => Src.replace("\n", `\n#define ${Pass}Pass\n`)
-        for (const Pass of ["Sky", "Floor", "Vessel", "Equipment", "Flame", "Cork", "Balloon", "SolidObj", "Liquid", "Powder", "Gas", "Effect", "Mesh", "Preview"]) {
+        for (const Pass of ["Sky", "Floor", "Vessel", "Equipment", "Flame", "Cork", "Balloon", "SolidObj", "Liquid", "FoamCol", "Powder", "Gas", "Effect", "Mesh", "Preview"]) {
             this[`${Pass}Program`] = this.Api.Link(Inject(Vs, Pass), Inject(Fs, Pass))
         }
         if (this.Post) {
@@ -234,6 +278,17 @@ globalThis.Renderer = class Renderer {
         return Mesh
     }
 
+    #GetFilterMesh(Vessel) {
+        const Key = Vessel.GetMeshKey()
+        let Mesh = this.FilterMeshCache.get(Key)
+        if (!Mesh) {
+            const Data = BuildFilterConeMesh(Vessel, 48)
+            Mesh = this.Api.UploadStaticVao(Data, 7)
+            this.FilterMeshCache.set(Key, Mesh)
+        }
+        return Mesh
+    }
+
     #GetEquipmentMesh(Equipment) {
         const Key = Equipment.GetMeshKey()
         let Mesh = this.EquipmentMeshCache.get(Key)
@@ -280,6 +335,8 @@ globalThis.Renderer = class Renderer {
         this.CorkMesh = this.Api.UploadStaticVao(BuildCorkMesh(28))
         this.BalloonMesh = this.Api.UploadStaticVao(BuildBalloonMesh(40, 28))
         this.StandRingMesh = this.Api.UploadStaticVao(BuildEquipmentMesh("StandRing"), 7)
+        this.StandClampMesh = this.Api.UploadStaticVao(BuildEquipmentMesh("StandClamp"), 7)
+        this.StirBarMesh = this.Api.UploadStaticVao(BuildEquipmentMesh("StirBar"), 7)
         this.StopcockBodyMesh = this.Api.UploadStaticVao(BuildEquipmentMesh("StopcockBody"), 7)
         this.StopcockHandleMesh = this.Api.UploadStaticVao(BuildEquipmentMesh("StopcockHandle"), 7)
 
@@ -728,6 +785,8 @@ globalThis.Renderer = class Renderer {
             const Hi = Vessel.PlaneOffsetForVolume(BetaP, SCum)
             return {
                 Ab: AbP, Lo, Hi,
+                Bottom: Info.BottomT,
+                Top: Info.TopT,
                 Thick: (Info.Solid.Volume / Cap) * 0.8,
                 R: Fin(Info.Solid.R, 0.8),
                 G: Fin(Info.Solid.G, 0.8),
@@ -779,12 +838,40 @@ globalThis.Renderer = class Renderer {
                     R: Fin(Gr / TotalGas, 0.9),
                     G: Fin(Gg / TotalGas, 0.9),
                     B: Fin(Gb / TotalGas, 0.9),
-                    Density: Fin(Math.min(0.55, (Gt / TotalGas) * (0.35 + (TotalGas / Cap) * 0.65)), 0.2)
+                    Density: Fin(Math.min(0.68, (Gt / TotalGas) * (0.38 + (TotalGas / Cap) * 0.62)), 0.2)
                 }
             }
         }
 
-        return { SolidLayers, LiquidLayers, GasLayer }
+        let FoamLayer = null
+        if ((Vessel.FoamColumn ?? 0) > 0.5) {
+            const BaseFloor = Vessel.Shape === "Funnel" ? 0.45 : Vessel.Shape === "Buchner" ? 0.57 : 0.028
+            const FoamBotT = Layout.HasLiquid ? Layout.LiquidTopT : Math.max(BaseFloor, Layout.SolidTopT)
+            const TargetTopT = BaseFloor + Vessel.HeightForVolumeFrac((Vessel.TotalVolume + Vessel.FoamColumn) / Cap) * (1 - BaseFloor)
+            const FoamTopT = Math.min(0.985, Math.max(FoamBotT + 0.02, TargetTopT))
+            let Fr = 0.95, Fg = 0.98, Fb = 1.0, TotalL = 0
+            for (const L of Vessel.Liquids) {
+                if (TotalL === 0) { Fr = 0; Fg = 0; Fb = 0 }
+                Fr += L.R * L.Volume
+                Fg += L.G * L.Volume
+                Fb += L.B * L.Volume
+                TotalL += L.Volume
+            }
+            if (TotalL > 0) {
+                Fr = 0.60 + (Fr / TotalL) * 0.40
+                Fg = 0.60 + (Fg / TotalL) * 0.40
+                Fb = 0.60 + (Fb / TotalL) * 0.40
+            }
+            FoamLayer = {
+                Bottom: FoamBotT,
+                Top: FoamTopT,
+                R: Fr,
+                G: Fg,
+                B: Fb
+            }
+        }
+
+        return { SolidLayers, LiquidLayers, GasLayer, FoamLayer }
     }
 
     #DrawInstancedEffects(Data, Count) {
@@ -1025,21 +1112,23 @@ globalThis.Renderer = class Renderer {
                 const MaxItems = Math.min(5, Summary.length)
                 for (let I = 0; I < MaxItems; I++) {
                     const Row = Summary[I]
-                    const TextFormula = Row.Formula.map(Part => Part.replace("-", "")).join("")
                     let AmountStr = Row.Amount < 0.2 ? "<0.2" : Row.Amount.toFixed(1)
                     if (this.LabelUnit === "g") {
-                        const MatchedChem = globalThis.Chemicals.find(C => C.Formula.join("") === Row.Formula.join(""))
+                        const MatchedChem = globalThis.Chemicals.find(C => C.Formula.join("").replace(/\(aq\)/g, "") === Row.Formula.join(""))
                         const Grams = Row.Amount * (MatchedChem?.Density ?? 1.0)
                         AmountStr = Grams < 0.2 ? "<0.2g" : `${Grams.toFixed(1)}g`
                     } else if (this.LabelUnit === "mol") {
-                        const MatchedChem = globalThis.Chemicals.find(C => C.Formula.join("") === Row.Formula.join(""))
+                        const MatchedChem = globalThis.Chemicals.find(C => C.Formula.join("").replace(/\(aq\)/g, "") === Row.Formula.join(""))
                         const Grams = Row.Amount * (MatchedChem?.Density ?? 1.0)
                         const Mol = MatchedChem?.MolarMass ? Grams / MatchedChem.MolarMass : 0
                         AmountStr = Mol < 0.02 ? "<0.02" : `${Mol.toFixed(2)}m`
                     }
-                    Ctx.textAlign = "right"
+                    Ctx.font = `11.5px "Fragment Mono", monospace`
+                    const AmtW = Ctx.measureText(AmountStr).width
+                    const FormulaRightX = X - Math.max(46, AmtW + 10)
                     Ctx.fillStyle = `rgb(${Math.min(255, Row.Color[0] + 75)}, ${Math.min(255, Row.Color[1] + 75)}, ${Math.min(255, Row.Color[2] + 75)})`
-                    Ctx.fillText(TextFormula, X - 48, Y)
+                    DrawRichFormula(Ctx, Row.Formula, Row.StateTag, FormulaRightX, Y, "right")
+                    Ctx.textAlign = "right"
                     Ctx.fillStyle = "rgba(255, 255, 255, 0.94)"
                     Ctx.fillText(AmountStr, X, Y)
                     Y += 15
@@ -1050,13 +1139,30 @@ globalThis.Renderer = class Renderer {
                 if (Obj.IsDestroyed) continue
                 const Pt = this.ProjectToScreen(Obj.Position[0], Obj.Position[1] + Obj.EffectiveRadius + 0.16, Obj.Position[2])
                 if (!Pt) continue
-                Ctx.textAlign = "center"
-                const FormulaText = Obj.Formula.map(P => P.replace("-", "")).join("")
+                const Chem = globalThis.Chemicals[Obj.Kind]
+                const StateTag = Obj.Temperature >= 2500 ? "p" : (Chem?.Melt != null && Obj.Temperature >= Chem.Melt ? "l" : "s")
                 const Grams = Obj.VolumeMl * Obj.Density
-                const InfoText = Obj.Label ? `${Obj.Label} (${FormulaText})` : `${FormulaText} ${Grams.toFixed(1)}g`
                 Ctx.fillStyle = "rgba(255, 255, 255, 0.92)"
-                Ctx.fillText(InfoText, Pt.X, Pt.Y)
+                if (Obj.Label) {
+                    Ctx.textAlign = "center"
+                    Ctx.fillText(`${Obj.Label} ${Grams.toFixed(1)}g`, Pt.X, Pt.Y)
+                } else {
+                    const MassText = ` ${Grams.toFixed(1)}g`
+                    Ctx.font = `11.5px "Fragment Mono", monospace`
+                    const MassW = Ctx.measureText(MassText).width
+                    const Segs = BuildFormulaSegments(Obj.Formula, StateTag)
+                    let FormulaW = 0
+                    for (const Seg of Segs) {
+                        Ctx.font = Seg.Sub ? `8.6px "Fragment Mono", monospace` : `11.5px "Fragment Mono", monospace`
+                        FormulaW += Ctx.measureText(Seg.Text).width
+                    }
+                    const StartX = Pt.X - (FormulaW + MassW) * 0.5
+                    DrawRichFormula(Ctx, Obj.Formula, StateTag, StartX, Pt.Y, "left")
+                    Ctx.textAlign = "left"
+                    Ctx.fillText(MassText, StartX + FormulaW, Pt.Y)
+                }
                 if (Math.abs(Obj.Temperature - this.Physics.AmbientTemperature) > 4) {
+                    Ctx.textAlign = "center"
                     Ctx.fillStyle = Obj.Temperature > 150 ? "rgb(255, 195, 118)" : "rgb(176, 232, 255)"
                     Ctx.fillText(`${Math.round(Obj.Temperature)}°C`, Pt.X, Pt.Y + 14)
                 }
@@ -1084,7 +1190,9 @@ globalThis.Renderer = class Renderer {
                             : "rgba(255, 255, 255, 0.58)"
                     const Label = Eq.Category === "Cooler"
                         ? `${Math.round(Eq.TargetTemp)}°C`
-                        : `${Eq.Active ? "ON" : "OFF"} ${Eq.Active ? Math.round(Eq.TargetTemp) + "°C" : ""}`
+                        : Eq.IsStirrer
+                            ? `${Eq.Active ? Math.round(Eq.TargetTemp) + "°C" : "OFF"}${Eq.Active && Eq.StirActive ? " · STIR" : ""}`
+                            : `${Eq.Active ? "ON" : "OFF"} ${Eq.Active ? Math.round(Eq.TargetTemp) + "°C" : ""}`
                     Ctx.fillText(Label.trim(), Pt.X, Y)
                 }
             }
@@ -1292,18 +1400,68 @@ globalThis.Renderer = class Renderer {
             Gl.drawArrays(Gl.TRIANGLES, 0, Mesh.Count)
 
             if (Eq.Kind === "Stand") {
+                const HeldNarrow = Vessels.some(V => !V.OnStandBase && V.ParentSupport === Eq && V.EffectiveBaseRadius < 0.36 && !V.IsFunnel && !V.IsSeparatory)
+                const SupportMesh = HeldNarrow ? this.StandClampMesh : this.StandRingMesh
                 Mat4.ComposeBox(this.ModelMatrix, [Eq.Position[0], Eq.Position[1] + Eq.EffectiveSupportHeight, Eq.Position[2]], 1, 1)
                 Mat4.NormalFromMat4(this.NormalMatrix, this.ModelMatrix)
                 this.Api.Set(this.EquipmentProgram, {
                     Model: this.ModelMatrix,
                     NormalMatrix: this.NormalMatrix
                 })
-                Gl.bindVertexArray(this.StandRingMesh.Vao)
-                Gl.drawArrays(Gl.TRIANGLES, 0, this.StandRingMesh.Count)
+                Gl.bindVertexArray(SupportMesh.Vao)
+                Gl.drawArrays(Gl.TRIANGLES, 0, SupportMesh.Count)
             }
         }
 
         for (const V of Vessels) {
+            if (V.IsFunnel && V.HasFilter) {
+                const FilterMesh = this.#GetFilterMesh(V)
+                if (FilterMesh) {
+                    Mat4.ComposeVessel(this.ModelMatrix, V.Position, V.Tilt, V.EffectiveHeight * 0.45, V.EffectiveScaleX, V.EffectiveScaleY)
+                    Mat4.NormalFromMat4(this.NormalMatrix, this.ModelMatrix)
+                    Gl.useProgram(this.EquipmentProgram)
+                    this.Api.Set(this.EquipmentProgram, {
+                        ViewProj: this.ViewProj,
+                        Model: this.ModelMatrix,
+                        NormalMatrix: this.NormalMatrix,
+                        CameraPos: this.CamPos,
+                        EquipType: 0,
+                        Active: 0,
+                        Highlight: 0,
+                        CustomColor: this.DefaultColorVec,
+                        HasCustomColor: 0,
+                        LightCount: this.LightCount,
+                        LightPosRad: this.LightPosRad,
+                        LightColor: this.LightColor
+                    })
+                    Gl.disable(Gl.CULL_FACE)
+                    Gl.bindVertexArray(FilterMesh.Vao)
+                    Gl.drawArrays(Gl.TRIANGLES, 0, FilterMesh.Count)
+                    Gl.enable(Gl.CULL_FACE)
+                }
+            }
+            if (V.MagneticStirring) {
+                Quat.FromAxisAngle([0, 1, 0], V.StirBarAngle, this.StirQuat)
+                Mat4.ComposeFromQuat(this.ModelMatrix, [V.Position[0], V.Position[1] + 0.055, V.Position[2]], this.StirQuat, V.EffectiveScaleX, V.EffectiveScaleY, V.EffectiveScaleX)
+                Mat4.NormalFromMat4(this.NormalMatrix, this.ModelMatrix)
+                Gl.useProgram(this.EquipmentProgram)
+                this.Api.Set(this.EquipmentProgram, {
+                    ViewProj: this.ViewProj,
+                    Model: this.ModelMatrix,
+                    NormalMatrix: this.NormalMatrix,
+                    CameraPos: this.CamPos,
+                    EquipType: 0,
+                    Active: 1,
+                    Highlight: 0,
+                    CustomColor: this.DefaultColorVec,
+                    HasCustomColor: 0,
+                    LightCount: this.LightCount,
+                    LightPosRad: this.LightPosRad,
+                    LightColor: this.LightColor
+                })
+                Gl.bindVertexArray(this.StirBarMesh.Vao)
+                Gl.drawArrays(Gl.TRIANGLES, 0, this.StirBarMesh.Count)
+            }
             if (!V.IsPorcelain) continue
             const Mesh = this.#GetVesselMesh(V)
             if (!Mesh) continue
@@ -1430,6 +1588,8 @@ globalThis.Renderer = class Renderer {
             Gl.bindVertexArray(this.LiquidVao)
             Gl.enable(Gl.POLYGON_OFFSET_FILL)
             Gl.polygonOffset(-2, -2)
+            const BetaP = Math.max(-2.8, Math.min(2.8, V.PowderBeta ?? 0))
+            const SteepPowder = Math.abs(V.Tilt) > 0.28 || Math.abs(BetaP) > 0.28
             for (const Layer of SolidLayers) {
                 this.Api.Set(this.PowderProgram, {
                     ViewProj: this.ViewProj,
@@ -1442,13 +1602,16 @@ globalThis.Renderer = class Renderer {
                     NeckRadius: V.NeckRadius,
                     Height: V.Height,
                     NeckHeight: V.NeckHeight,
-                    LayerBottom: 0,
-                    LayerTop: 0.995,
-                    UseClip: 1,
+                    LayerBottom: SteepPowder ? 0 : Layer.Bottom,
+                    LayerTop: SteepPowder ? 0.995 : Layer.Top,
+                    UseClip: SteepPowder ? 1 : 0,
                     PlaneAB: Layer.Ab,
                     PlaneD: [Layer.Lo, Layer.Hi],
                     ClipThick: Layer.Thick,
                     TiltSlosh: [0, 0],
+                    BottomTiltSlosh: [0, 0],
+                    TopWaveScale: 0,
+                    BottomWaveScale: 0,
                     IsTopLayer: Layer.IsTop,
                     Time: SimTime,
                     Agitation: 0,
@@ -1557,7 +1720,11 @@ globalThis.Renderer = class Renderer {
                     NeckHeight: 0,
                     LayerBottom: 0.14,
                     LayerTop: 0.82,
+                    UseClip: 0,
                     TiltSlosh: [0, 0],
+                    BottomTiltSlosh: [0, 0],
+                    TopWaveScale: 1,
+                    BottomWaveScale: 0,
                     IsTopLayer: 1,
                     BaseColor: [0.46, 0.82, 0.98],
                     Transparency: 0.82,
@@ -1598,7 +1765,11 @@ globalThis.Renderer = class Renderer {
                     NeckHeight: 0,
                     LayerBottom: 0.1,
                     LayerTop: 0.1 + 0.75 * Eq.Fuel,
+                    UseClip: 0,
                     TiltSlosh: [0, 0],
+                    BottomTiltSlosh: [0, 0],
+                    TopWaveScale: 1,
+                    BottomWaveScale: 0,
                     IsTopLayer: 1,
                     BaseColor: [0.86, 0.93, 0.98],
                     Transparency: 0.88,
@@ -1671,7 +1842,7 @@ globalThis.Renderer = class Renderer {
 
         const Particles = this.Physics.Particles
         for (const V of Vessels) {
-            const { LiquidLayers, GasLayer } = LayersMap.get(V.Id)
+            const { LiquidLayers, GasLayer, FoamLayer } = LayersMap.get(V.Id)
             Mat4.ComposeVessel(this.ModelMatrix, V.Position, V.Tilt, V.EffectiveHeight * 0.45, V.EffectiveScaleX, V.EffectiveScaleY)
             Mat4.NormalFromMat4(this.NormalMatrix, this.ModelMatrix)
 
@@ -1684,6 +1855,12 @@ globalThis.Renderer = class Renderer {
                 }
             }
 
+            const SteepTilt = Math.abs(V.Tilt) > 0.28
+            const TopSlopeX = Math.tan(V.Tilt) - V.SloshX
+            const TopSlopeZ = V.SloshZ
+            const IntSlopeX = Math.tan(V.Tilt) - (V.InternalSloshX ?? V.SloshX * 0.68)
+            const IntSlopeZ = V.InternalSloshZ ?? V.SloshZ * 0.68
+
             if (LiquidLayers.length > 0) {
                 this.#FillRippleBuffer(V, SimTime)
                 Gl.useProgram(this.LiquidProgram)
@@ -1692,11 +1869,11 @@ globalThis.Renderer = class Renderer {
                 Gl.cullFace(Gl.BACK)
                 Gl.enable(Gl.POLYGON_OFFSET_FILL)
                 Gl.polygonOffset(-2, -2)
-                const SlopeX = Math.tan(V.Tilt) - V.SloshX
-                const SlopeZ = V.SloshZ
                 for (let Li = 0; Li < LiquidLayers.length; Li++) {
                     const Layer = LiquidLayers[Li]
                     const IsTop = Li === LiquidLayers.length - 1 ? 1 : 0
+                    const TopS = IsTop ? [TopSlopeX, TopSlopeZ] : [IntSlopeX, IntSlopeZ]
+                    const BotS = Li > 0 ? [IntSlopeX, IntSlopeZ] : [0, 0]
                     this.Api.Set(this.LiquidProgram, {
                         ViewProj: this.ViewProj,
                         Model: this.ModelMatrix,
@@ -1708,9 +1885,16 @@ globalThis.Renderer = class Renderer {
                         NeckRadius: V.NeckRadius,
                         Height: V.Height,
                         NeckHeight: V.NeckHeight,
-                        LayerBottom: Layer.Bottom,
-                        LayerTop: Layer.Top,
-                        TiltSlosh: [SlopeX, SlopeZ],
+                        LayerBottom: SteepTilt ? 0 : Layer.Bottom,
+                        LayerTop: SteepTilt ? 0.995 : Layer.Top,
+                        UseClip: SteepTilt ? 1 : 0,
+                        PlaneAB: Layer.Ab,
+                        PlaneD: [Layer.Lo, Layer.Hi],
+                        ClipThick: Layer.Thick,
+                        TiltSlosh: TopS,
+                        BottomTiltSlosh: BotS,
+                        TopWaveScale: IsTop ? 1.0 : 0.45,
+                        BottomWaveScale: Li > 0 ? 0.45 : 0.0,
                         IsTopLayer: IsTop,
                         BaseColor: [Layer.R, Layer.G, Layer.B],
                         Transparency: Layer.Transparency,
@@ -1734,6 +1918,48 @@ globalThis.Renderer = class Renderer {
                 Gl.disable(Gl.POLYGON_OFFSET_FILL)
             }
 
+            if (FoamLayer) {
+                Gl.useProgram(this.FoamColProgram)
+                Gl.bindVertexArray(this.LiquidVao)
+                Gl.enable(Gl.CULL_FACE)
+                Gl.cullFace(Gl.BACK)
+                this.Api.Set(this.FoamColProgram, {
+                    ViewProj: this.ViewProj,
+                    Model: this.ModelMatrix,
+                    NormalMatrix: this.NormalMatrix,
+                    CameraPos: this.CamPos,
+                    ShapeId: globalThis.ShapeIds[V.Shape] ?? 0,
+                    BaseRadius: V.BaseRadius,
+                    TopRadius: V.TopRadius,
+                    NeckRadius: V.NeckRadius,
+                    Height: V.Height,
+                    NeckHeight: V.NeckHeight,
+                    LayerBottom: FoamLayer.Bottom,
+                    LayerTop: FoamLayer.Top,
+                    UseClip: 0,
+                    TiltSlosh: [0, 0],
+                    BottomTiltSlosh: LiquidLayers.length > 0 && !SteepTilt ? [TopSlopeX, TopSlopeZ] : [0, 0],
+                    TopWaveScale: 0,
+                    BottomWaveScale: LiquidLayers.length > 0 && !SteepTilt ? 1.0 : 0,
+                    IsTopLayer: 1,
+                    Time: SimTime,
+                    Agitation: V.RenderAgitation ?? 0,
+                    Foam: 1,
+                    Wetness: 0,
+                    ScaleX: V.EffectiveScaleX,
+                    ScaleY: V.EffectiveScaleY,
+                    SwirlOmega: 0,
+                    SwirlAngle: 0,
+                    Wetting: 0,
+                    RippleData: this.RippleVecs,
+                    BaseColor: [FoamLayer.R, FoamLayer.G, FoamLayer.B],
+                    LightCount: this.LightCount,
+                    LightPosRad: this.LightPosRad,
+                    LightColor: this.LightColor
+                })
+                Gl.drawArrays(Gl.TRIANGLES, 0, this.LiquidVertCount)
+            }
+
             if (GasLayer) {
                 Gl.useProgram(this.GasProgram)
                 Gl.bindVertexArray(this.LiquidVao)
@@ -1752,7 +1978,11 @@ globalThis.Renderer = class Renderer {
                     NeckHeight: V.NeckHeight,
                     LayerBottom: GasLayer.Bottom,
                     LayerTop: GasLayer.Top,
+                    UseClip: 0,
                     TiltSlosh: [0, 0],
+                    BottomTiltSlosh: [0, 0],
+                    TopWaveScale: 0,
+                    BottomWaveScale: 0,
                     IsTopLayer: 1,
                     Time: SimTime,
                     Agitation: 0,
@@ -1875,4 +2105,3 @@ globalThis.Renderer = class Renderer {
         this.#DrawHudOverlay()
     }
 }
-

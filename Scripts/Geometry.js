@@ -120,22 +120,22 @@ function AddTube(Out, Ax, Ay, Az, Bx, By, Bz, R0, R1, Mat, Sides = 14) {
     for (let S = 0; S < Sides; S++) {
         const A0 = (S / Sides) * Math.PI * 2
         const A1 = ((S + 1) / Sides) * Math.PI * 2
-        const P0a0 = Point(0, A0), P0a1 = Point(0, A1)
-        const P1a0 = Point(1, A0), P1a1 = Point(1, A1)
-        Push(P0a0)
-        Push(P0a1)
-        Push(P1a1)
-        Push(P0a0)
-        Push(P1a1)
-        Push(P1a0)
+        const P0A0 = Point(0, A0), P0A1 = Point(0, A1)
+        const P1A0 = Point(1, A0), P1A1 = Point(1, A1)
+        Push(P0A0)
+        Push(P0A1)
+        Push(P1A1)
+        Push(P0A0)
+        Push(P1A1)
+        Push(P1A0)
         const CapB = [Bx, By, Bz]
         const CapA = [Ax, Ay, Az]
         PushVert(Out, CapB, [Tx, Ty, Tz], Mat)
-        PushVert(Out, P1a0.P, [Tx, Ty, Tz], Mat)
-        PushVert(Out, P1a1.P, [Tx, Ty, Tz], Mat)
+        PushVert(Out, P1A0.P, [Tx, Ty, Tz], Mat)
+        PushVert(Out, P1A1.P, [Tx, Ty, Tz], Mat)
         PushVert(Out, CapA, [-Tx, -Ty, -Tz], Mat)
-        PushVert(Out, P0a1.P, [-Tx, -Ty, -Tz], Mat)
-        PushVert(Out, P0a0.P, [-Tx, -Ty, -Tz], Mat)
+        PushVert(Out, P0A1.P, [-Tx, -Ty, -Tz], Mat)
+        PushVert(Out, P0A0.P, [-Tx, -Ty, -Tz], Mat)
     }
 }
 
@@ -150,6 +150,12 @@ function BuildGlassShellMesh(Vessel, Segments = 72) {
     for (let K = 1; K <= Steps; K++) Samples.push(0.08 + (K / Steps) * 0.92)
     const Profile = []
     if (!Open) Profile.push({ R: 0, Y: 0 })
+    if (Vessel.IsCylinderBase) {
+        const FootR = Vessel.BaseRadius * 1.75
+        Profile.push({ R: FootR, Y: 0 })
+        Profile.push({ R: FootR, Y: 0.04 })
+        Profile.push({ R: Vessel.BaseRadius + 0.03, Y: 0.06 })
+    }
     for (const T of Samples) {
         Profile.push({ R: Math.max(0.006, Vessel.RadiusAt(T)), Y: T * Height })
     }
@@ -192,6 +198,44 @@ function BuildGlassShellMesh(Vessel, Segments = 72) {
             Data[I + 2] = Z * Scale
             Data[I + 1] = Y - Height * 0.03 * Weight * Smooth
         }
+    }
+    return Data
+}
+
+function BuildFilterConeMesh(Vessel, Segments = 48) {
+    const Out = []
+    const Mat = 4
+    if (Vessel.Shape === "Buchner") {
+        const PlateY = Vessel.Height * 0.56
+        const PlateR = Math.max(0.05, Vessel.TopRadius - 0.032)
+        AddCylinder(Out, PlateR, PlateR, PlateY - 0.015, PlateY + 0.012, Mat, 0, 0, Segments)
+        return new Float32Array(Out)
+    }
+    const Y0 = Vessel.Height * 0.44
+    const Y1 = Vessel.Height * 1.03
+    const R0 = 0.042
+    const R1 = Math.max(0.08, Vessel.TopRadius * 0.94)
+    const Thick = 0.008
+    const Rings = 14
+    const Profile = []
+    for (let K = 0; K <= Rings; K++) {
+        const U = K / Rings
+        Profile.push({ R: R0 + (R1 - R0) * U, Y: Y0 + (Y1 - Y0) * U })
+    }
+    for (let K = Rings; K >= 0; K--) {
+        const U = K / Rings
+        Profile.push({ R: Math.max(0.01, R0 + (R1 - R0) * U - Thick), Y: Y0 + (Y1 - Y0) * U })
+    }
+    Lathe(Out, Profile, Segments, { Mat })
+    const Data = new Float32Array(Out)
+    for (let I = 0; I < Data.length; I += 7) {
+        const Y = Data[I + 1]
+        const Frac = Math.max(0, (Y - Y0) / Math.max(0.01, Y1 - Y0))
+        const Ang = Math.atan2(Data[I + 2], Data[I])
+        const Pleat = Math.sin(Ang * 16) * 0.012 * Frac
+        const Len = Math.hypot(Data[I], Data[I + 2]) || 1
+        Data[I] += (Data[I] / Len) * Pleat
+        Data[I + 2] += (Data[I + 2] / Len) * Pleat
     }
     return Data
 }
@@ -319,6 +363,13 @@ function BuildEquipmentMesh(Kind) {
             [0.5, 0.18, 0.06, 0.32]
         ]
         for (const [X, Z, Size, Y] of Cubes) AddBox(Out, X, Y, Z, Size, Size * 0.9, Size, 7)
+    } else if (Kind === "HotPlate") {
+        AddBox(Out, 0, 0.095, 0, 0.66, 0.095, 0.66, 0)
+        AddBox(Out, 0, 0.065, 0.66, 0.62, 0.065, 0.09, 0)
+        AddCylinder(Out, 0.58, 0.58, 0.19, 0.26, 5, 0, 0, 48)
+        AddTube(Out, -0.26, 0.08, 0.74, -0.26, 0.08, 0.80, 0.048, 0.048, 2, 18)
+        AddTube(Out, 0.26, 0.08, 0.74, 0.26, 0.08, 0.80, 0.048, 0.048, 2, 18)
+        AddBox(Out, 0, 0.08, 0.755, 0.036, 0.018, 0.012, 8)
     } else if (Kind === "Tripod") {
         for (let I = 0; I < 3; I++) {
             const A = (I / 3) * Math.PI * 2 + Math.PI / 2
@@ -349,6 +400,13 @@ function BuildEquipmentMesh(Kind) {
         AddTube(Out, -0.62, 0, 0, -0.4, 0, 0, 0.017, 0.017, 2, 12)
         AddTube(Out, -0.62, 0, 0.07, -0.62, 0, 0.15, 0.016, 0.016, 2, 10)
         AddTube(Out, -0.62, 0, 0.15, -0.62, 0, 0.17, 0.035, 0.035, 0, 12)
+    } else if (Kind === "StandClamp") {
+        AddCylinder(Out, 0.07, 0.07, -0.06, 0.06, 0, -0.62, 0, 20)
+        AddTube(Out, -0.62, 0, 0, -0.22, 0, 0, 0.018, 0.018, 2, 12)
+        AddTube(Out, -0.22, 0, 0, 0.12, 0, 0.18, 0.018, 0.014, 2, 10)
+        AddTube(Out, -0.22, 0, 0, 0.12, 0, -0.18, 0.018, 0.014, 2, 10)
+    } else if (Kind === "StirBar") {
+        AddTube(Out, -0.08, 0, 0, 0.08, 0, 0, 0.024, 0.024, 5, 16)
     } else {
         AddCylinder(Out, 0.2, 0.2, 0, 0.3, 0)
     }
@@ -546,6 +604,7 @@ function BuildIcosphere(Subdivisions = 2) {
 }
 
 globalThis.BuildGlassShellMesh = BuildGlassShellMesh
+globalThis.BuildFilterConeMesh = BuildFilterConeMesh
 globalThis.BuildUnitCylinderMesh = BuildUnitCylinderMesh
 globalThis.BuildCorkMesh = BuildCorkMesh
 globalThis.BuildBalloonMesh = BuildBalloonMesh
@@ -553,4 +612,3 @@ globalThis.BuildSolidSpecimenMesh = BuildSolidSpecimenMesh
 globalThis.BuildEquipmentMesh = BuildEquipmentMesh
 globalThis.BuildBentTubeMesh = BuildBentTubeMesh
 globalThis.BuildIcosphere = BuildIcosphere
-

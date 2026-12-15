@@ -109,12 +109,23 @@ if (SpecLenRange) {
     })
 }
 
-function FormatFormula(Parts) {
+function StateTagForChem(State) {
+    if (State === "Gas") return "g"
+    if (State === "Liquid") return "l"
+    if (State === "Particle") return "s"
+    return ""
+}
+
+function FormatFormula(Parts, StateTag = "") {
     if (!Parts || !Parts.length) return ""
-    return Parts.map(Part => {
+    const Clean = Parts.filter(Part => !/^\(?(aq|l|g|s)\)?$/i.test(Part))
+    const Html = Clean.map(Part => {
         const Match = Part.match(/^([A-Za-z()]+)-(\d+)$/)
-        return Match ? `${Match[1]}<sub>${Match[2]}</sub>` : Part
+        if (Match) return `${Match[1]}<sub>${Match[2]}</sub>`
+        if (/^-\d+$/.test(Part)) return `<sub>${Part.slice(1)}</sub>`
+        return Part
     }).join("")
+    return StateTag ? `${Html}<sub>(${StateTag})</sub>` : Html
 }
 
 function GetReagentJarArt(Chem, Index) {
@@ -200,7 +211,7 @@ function RenderPopoverContent() {
 
         const Sub = document.createElement("div")
         Sub.className = "PopoverFormula"
-        if (Item.Formula) Sub.innerHTML = FormatFormula(Item.Formula)
+        if (Item.Formula) Sub.innerHTML = FormatFormula(Item.Formula, StateTagForChem(Item.State))
         else Sub.textContent = Item.Material ?? ""
         Popover.append(Sub)
 
@@ -277,8 +288,8 @@ function RenderShelf() {
             const Card = document.createElement("div")
             Card.className = "ShelfCard"
             const Img = document.createElement("img")
-            Img.src = Spec.Image
             Img.alt = Spec.Name
+            globalThis.SafeSetImage(Img, Spec.Image, () => globalThis.ApparatusIcon ? globalThis.ApparatusIcon(Spec.Kind) : "", Spec)
             const Label = document.createElement("span")
             Label.className = "ShelfLabel"
             Label.textContent = Spec.ShortName
@@ -309,8 +320,8 @@ function RenderShelf() {
             const Card = document.createElement("div")
             Card.className = "ShelfCard"
             const Img = document.createElement("img")
-            Img.src = Spec.Image
             Img.alt = Spec.Name
+            globalThis.SafeSetImage(Img, Spec.Image, () => globalThis.ApparatusIcon ? globalThis.ApparatusIcon(Spec.Kind) : "", Spec)
             const Label = document.createElement("span")
             Label.className = "ShelfLabel"
             Label.textContent = Spec.ShortName
@@ -335,7 +346,7 @@ function RenderShelf() {
                     ToggleDrawer(false)
                     return
                 }
-                if (Spec.IsToolAction === "Cork" || Spec.IsToolAction === "Balloon") {
+                if (Spec.IsToolAction === "Cork" || Spec.IsToolAction === "Balloon" || Spec.IsToolAction === "FilterPaper") {
                     globalThis.InteractionMode = "Tool"
                     globalThis.ActiveTool = Spec.IsToolAction
                     globalThis.UpdateActiveIndicator()
@@ -370,12 +381,13 @@ function RenderShelf() {
 
             const Img = document.createElement("img")
             Img.className = "VialArt"
-            Img.src = GetReagentJarArt(Chem, Index)
             Img.alt = Chem.Name
+            globalThis.SafeSetImage(Img, Chem.Image, () => GetReagentJarArt(Chem, Index), Chem)
 
+            const StateTag = StateTagForChem(Chem.State)
             const FormulaEl = document.createElement("span")
             FormulaEl.className = "VialFormula" + (FormulaFlat.length >= 6 ? " Compact" : "")
-            FormulaEl.innerHTML = FormatFormula(Chem.Formula)
+            FormulaEl.innerHTML = FormatFormula(Chem.Formula, StateTag)
             const Lum = Chem.Color[0] * 0.299 + Chem.Color[1] * 0.587 + Chem.Color[2] * 0.114
             const LightFill = Lum > 0.58 && (Chem.Transparency ?? 0) < 0.65 && Chem.State !== "Gas"
             FormulaEl.style.color = LightFill ? "rgba(18, 32, 54, 0.94)" : "rgba(255, 255, 255, 0.98)"
@@ -403,15 +415,15 @@ function RenderShelf() {
                     ToggleDrawer(false)
                     return
                 }
-            globalThis.ActiveChemical = Chem
-            globalThis.InteractionMode = "Pour"
-            globalThis.ActiveTool = "Hand"
-            globalThis.TubeStartVessel = null
-            globalThis.UpdateActiveIndicator()
-            RenderShelf()
-            if (globalThis.LabAi && !globalThis.LabAi.GetCachedReactions(Chem.Key)) {
-                globalThis.LabAi.GetChemicalReactions(Chem).Catch(() => {})
-            }
+                globalThis.ActiveChemical = Chem
+                globalThis.InteractionMode = "Pour"
+                globalThis.ActiveTool = "Hand"
+                globalThis.TubeStartVessel = null
+                globalThis.UpdateActiveIndicator()
+                RenderShelf()
+                if (globalThis.LabAi && !globalThis.LabAi.GetCachedReactions(Chem.Key)) {
+                    globalThis.LabAi.GetChemicalReactions(Chem).catch(() => {})
+                }
             })
             ShelfRail.append(Card)
         })
@@ -424,8 +436,8 @@ function RenderShelf() {
             const Card = document.createElement("div")
             Card.className = "ShelfCard" + (globalThis.InteractionMode === "Tool" && globalThis.ActiveTool === Tool.Id ? " Active" : "")
             const Img = document.createElement("img")
-            Img.src = Tool.Image
             Img.alt = Tool.Name
+            globalThis.SafeSetImage(Img, Tool.Image, () => globalThis.ToolIcon(Tool.Id), Tool)
             const Label = document.createElement("span")
             Label.className = "ShelfLabel"
             Label.textContent = Tool.ShortName
@@ -621,9 +633,9 @@ function GenerateLabReport() {
             ${Vessels.map(V => {
                 const Summary = globalThis.AppPhysics.Chemistry.SummarizeVessel(V)
                 const CompStr = Summary.length
-                    ? Summary.map(S => `${S.Formula.map(P => P.replace("-", "")).join("")} (${S.Amount.toFixed(1)}mL)`).join(", ")
+                    ? Summary.map(S => `${S.Formula.map(P => P.replace("-", "")).join("")}(${S.StateTag}) (${S.Amount.toFixed(1)}mL)`).join(", ")
                     : "Empty"
-                const StatusStr = V.HasBalloon ? `Balloon (${Math.round(V.BalloonVolume)}mL)` : V.Sealed ? "Sealed (Stoppered)" : "Open Vessel"
+                const StatusStr = V.HasBalloon ? `Balloon (${Math.round(V.BalloonVolume)}mL)` : V.Sealed ? "Sealed (Stoppered)" : V.HasFilter ? "Filter Fitted" : "Open Vessel"
                 return `
                   <tr>
                     <td><strong>${V.Name}</strong>${V.Label ? ` &ldquo;${V.Label}&rdquo;` : ""}</td>
@@ -640,7 +652,7 @@ function GenerateLabReport() {
                 <td>${Math.round(S.Temperature)}&deg;C</td>
                 <td>1.00 atm</td>
                 <td>${S.SubmergedVesselId !== -1 ? "Submerged" : "On Bench"}</td>
-                <td>${S.Formula.map(P => P.replace("-", "")).join("")} (${(S.VolumeMl * S.Density).toFixed(1)}g)</td>
+                <td>${S.Formula.map(P => P.replace("-", "")).join("")}(s) (${(S.VolumeMl * S.Density).toFixed(1)}g)</td>
               </tr>
             `).join("")}
           </tbody>
@@ -665,7 +677,7 @@ function ClassifyEquation(Eq) {
     if (Eq.includes("Precipitate") || Eq.includes("↓")) return "Precipitation"
     if (Eq.includes("Thermite")) return "High-Exotherm Thermite"
     if (Eq.includes("Dehydration")) return "Acid Dehydration"
-    if (Eq.includes("Sublimation") || Eq.includes("Condensation")) return "Phase Change"
+    if (Eq.includes("Melting") || Eq.includes("Sublimation") || Eq.includes("Condensation")) return "Phase Change"
     if (Eq.includes("→") || Eq.includes("decomp")) return "Decomposition"
     return "Chemical Reaction"
 }

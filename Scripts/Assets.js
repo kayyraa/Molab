@@ -4,6 +4,37 @@ function SvgWrap(Body) {
     )
 }
 
+function Pcall(Fn, ...Args) {
+    try {
+        return [true, Fn(...Args)]
+    } catch (Err) {
+        return [false, Err]
+    }
+}
+
+const FailedImages = new Set()
+
+function SafeSetImage(Img, PrimarySrc, FallbackFn, OwnerObj = null) {
+    const ApplyFallback = () => {
+        Img.onerror = null
+        if (OwnerObj) OwnerObj.Image = null
+        if (typeof FallbackFn === "function") {
+            const [Ok, Url] = Pcall(FallbackFn)
+            if (Ok && Url) Pcall(() => { Img.src = Url })
+        }
+    }
+    if (!PrimarySrc || FailedImages.has(PrimarySrc)) {
+        ApplyFallback()
+        return
+    }
+    Img.onerror = () => {
+        FailedImages.add(PrimarySrc)
+        ApplyFallback()
+    }
+    const [Ok] = Pcall(() => { Img.src = PrimarySrc })
+    if (!Ok) ApplyFallback()
+}
+
 function ToolIcon(Id) {
     let Body = ""
     if (Id === "PhPaper") {
@@ -32,6 +63,42 @@ function ToolIcon(Id) {
           <ellipse cx="12.5" cy="9.8" rx="2" ry="3.2" transform="rotate(-20 12.5 9.8)" fill="rgba(255,255,255,0.45)"/>`
     } else {
         Body = `<path d="M12.1 15.4 V9.3 C12.1 8.5 12.7 7.9 13.5 7.9 C14.3 7.9 14.9 8.5 14.9 9.3 V13.4 M14.9 13.3 V7.5 C14.9 6.7 15.5 6.1 16.3 6.1 C17.1 6.1 17.7 6.7 17.7 7.5 V13.2 M17.7 13.1 V8.8 C17.7 8 18.3 7.4 19.1 7.4 C19.9 7.4 20.5 8 20.5 8.8 V15 M20.5 14.4 V11.6 C20.5 10.9 21 10.4 21.7 10.4 C22.4 10.4 22.9 10.9 22.9 11.6 V18.4 C22.9 21.8 20.6 24.2 17.4 24.2 C15 24.2 13.1 22.8 11.9 20.4 L9.4 16 C9.05 15.4 9.25 14.7 9.85 14.45 C10.35 14.25 10.9 14.45 11.15 14.95 L12.1 16.5 Z" fill="rgba(255,255,255,0.18)" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`
+    }
+    return SvgWrap(Body)
+}
+
+function ApparatusIcon(Kind) {
+    let Body = ""
+    if (Kind === "BuchnerFunnel") {
+        Body = `<path d="M7 7 H25 V14.5 L18 20 V28 H14 V20 L7 14.5 Z" fill="rgba(255,255,255,0.88)" stroke="#e2e8f0" stroke-width="1.2" stroke-linejoin="round"/>
+          <line x1="9" y1="14" x2="23" y2="14" stroke="#64748b" stroke-width="1.4" stroke-dasharray="1.5 1.5"/>
+          <ellipse cx="16" cy="7" rx="9" ry="1.8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>`
+    } else if (Kind === "GraduatedCylinder") {
+        Body = `<path d="M12.5 5 H19.5 V26 H12.5 Z" fill="rgba(255,255,255,0.16)" stroke="#ffffff" stroke-width="1.3"/>
+          <path d="M9.5 26 H22.5 L23.5 28.5 H8.5 Z" fill="rgba(255,255,255,0.34)" stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round"/>
+          <path d="M14 9 H17 M14 13 H18 M14 17 H17 M14 21 H18" stroke="rgba(255,255,255,0.86)" stroke-width="1.1"/>`
+    } else if (Kind === "Crucible") {
+        Body = `<path d="M8.5 10 L11 24 C11.4 26 20.6 26 21 24 L23.5 10 Z" fill="rgba(255,255,255,0.9)" stroke="#e2e8f0" stroke-width="1.2" stroke-linejoin="round"/>
+          <ellipse cx="16" cy="10" rx="7.5" ry="1.8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>`
+    } else if (Kind === "Mortar") {
+        Body = `<path d="M6.5 13 C6.5 21 10 25.5 16 25.5 C22 25.5 25.5 21 25.5 13 Z" fill="rgba(255,255,255,0.88)" stroke="#e2e8f0" stroke-width="1.2"/>
+          <path d="M17.5 14 L23 6.5" stroke="#f8fafc" stroke-width="3" stroke-linecap="round"/>
+          <ellipse cx="16" cy="13" rx="9.5" ry="2.1" fill="#e2e8f0" stroke="#ffffff" stroke-width="1"/>`
+    } else if (Kind === "FilterPaper") {
+        Body = `<path d="M6.5 9 L16 26.5 L25.5 9 Z" fill="rgba(255,255,255,0.92)" stroke="#e2e8f0" stroke-width="1.2" stroke-linejoin="round"/>
+          <ellipse cx="16" cy="9" rx="9.5" ry="2.2" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.1"/>
+          <path d="M12 9.5 L16 25 M20 9.5 L16 25" stroke="rgba(148,163,184,0.65)" stroke-width="0.9"/>`
+    } else if (Kind === "HotPlate") {
+        Body = `<rect x="5" y="13" width="22" height="4.5" rx="1.4" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+          <rect x="6" y="17.5" width="20" height="8.5" rx="1.8" fill="#334155" stroke="#94a3b8" stroke-width="1.1"/>
+          <circle cx="11.5" cy="21.8" r="1.9" fill="#cbd5e1"/>
+          <circle cx="20.5" cy="21.8" r="1.9" fill="#cbd5e1"/>
+          <circle cx="16" cy="21.8" r="1" fill="#ef4444"/>`
+    } else if (Kind === "Pestle") {
+        Body = `<path d="M10.5 24.5 L21.5 7.5" stroke="#f8fafc" stroke-width="4.2" stroke-linecap="round"/>
+          <circle cx="10.5" cy="24.5" r="2.9" fill="#e2e8f0" stroke="#ffffff" stroke-width="1"/>`
+    } else {
+        Body = `<circle cx="16" cy="16" r="10" fill="rgba(255,255,255,0.18)" stroke="#ffffff" stroke-width="1.5"/>`
     }
     return SvgWrap(Body)
 }
@@ -311,7 +378,7 @@ globalThis.Chemicals = [
     { Key: "H3po4", Name: "Phosphoric Acid", Formula: ["H-3", "P", "O-4"], State: "Liquid", Color: [0.90, 0.95, 0.99], Roughness: 0.05, Metallic: 0, Transparency: 0.82, Density: 1.88, MolarMass: 98.00, Solubility: 100, Melt: 42.4, Boil: 158, Hvap: 40.6, Aqueous: true, AcidStrength: 0.65, Cation: "H+", Anion: "PO4_3-" },
     { Key: "PhenolSolution", Name: "Phenolphthalein Solution", Formula: ["C-20", "H-14", "O-4", "(aq)"], State: "Liquid", IsMixture: true, Color: [0.92, 0.95, 0.98], Roughness: 0.03, Metallic: 0, Transparency: 0.88, Density: 0.98, MolarMass: 318.32, Solubility: 100, Melt: -10, Boil: 85, Aqueous: true, Indicator: true },
     { Key: "BromothymolBlue", Name: "Bromothymol Blue", Formula: ["C-27", "H-28", "Br-2", "O-5", "S"], State: "Liquid", IsMixture: true, Color: [0.16, 0.72, 0.36], Roughness: 0.03, Metallic: 0, Transparency: 0.68, Density: 1.0, MolarMass: 624.38, Solubility: 100, Melt: 0, Boil: 100, Aqueous: true, BtbIndicator: true },
-    { Key: "AquaRegia", Name: "Aqua Regia", Formula: ["HNO-3", "+", "3HCl"], State: "Liquid", IsMixture: true, Color: [0.94, 0.62, 0.12], Roughness: 0.04, Metallic: 0, Transparency: 0.68, Density: 1.21, MolarMass: 86.0, Solubility: 100, Melt: -42, Boil: 108, Aqueous: true, AcidStrength: 1.0, OxidizingAcid: true, VaporKey: "No2" },
+    { Key: "AquaRegia", Name: "Aqua Regia", Formula: ["HNO-3", "+", "3HCl"], State: "Liquid", IsMixture: true, Color: [0.94, 0.62, 0.12], Roughness: 0.04, Metallic: 0, Transparency: 0.68, Density: 1.21, MolarMass: 86.0, Solubility: 100, Melt: -42, Boil: 108, Aqueous: true, AcidStrength: 1.0, OxidizingAcid: true, Cation: "H+", Anion: "Cl-", IsAquaRegia: true, VaporKey: "No2" },
     { Key: "Bleach", Name: "Sodium Hypochlorite Solution", Formula: ["Na", "O", "Cl", "(aq)"], State: "Liquid", IsMixture: true, Color: [0.88, 0.94, 0.82], Roughness: 0.03, Metallic: 0, Transparency: 0.84, Density: 1.08, MolarMass: 74.44, Solubility: 100, Melt: -5, Boil: 101, Aqueous: true, BaseStrength: 0.65, Cation: "Na+", Anion: "ClO-" },
     { Key: "HbrSolution", Name: "Hydrobromic Acid", Formula: ["H", "Br", "(aq)"], State: "Liquid", IsMixture: true, Color: [0.90, 0.92, 0.82], Roughness: 0.03, Metallic: 0, Transparency: 0.86, Density: 1.49, MolarMass: 80.91, Solubility: 100, Melt: -11, Boil: 122, Aqueous: true, AcidStrength: 1.0, Cation: "H+", Anion: "Br-" },
     { Key: "KohSolution", Name: "Potassium Hydroxide Solution", Formula: ["K", "O", "H", "(aq)"], State: "Liquid", IsMixture: true, Color: [0.80, 0.92, 0.98], Roughness: 0.03, Metallic: 0, Transparency: 0.88, Density: 1.15, MolarMass: 56.11, Solubility: 100, Melt: -15, Boil: 106, Aqueous: true, BaseStrength: 1.0, Cation: "K+", Anion: "OH-" },
@@ -346,7 +413,7 @@ globalThis.Chemicals = [
     { Key: "SulfurHexafluoride", Name: "Sulfur Hexafluoride", Formula: ["S", "F-6"], State: "Gas", Color: [0.90, 0.94, 0.98], Roughness: 0.5, Metallic: 0, Transparency: 0.88, Density: 6.17, MolarMass: 146.06, Solubility: 0.003, Melt: -50.8, Boil: -63.8, Inert: true },
     { Key: "HclGas", Name: "Hydrogen Chloride", Formula: ["H", "Cl"], State: "Gas", Color: [0.90, 0.95, 0.90], Roughness: 0.5, Metallic: 0, Transparency: 0.82, Density: 1.64, MolarMass: 36.46, Solubility: 70, Melt: -114, Boil: -85, AcidicGas: true },
     { Key: "I2Gas", Name: "Iodine Vapor", Formula: ["I-2"], State: "Gas", Color: [0.68, 0.16, 0.78], Roughness: 0.5, Metallic: 0, Transparency: 0.36, Density: 4.9, MolarMass: 253.81, Solubility: 0.03, Melt: 113.7, Boil: 184.3, CondensesTo: "Iodine" },
-    { Key: "Br2Gas", Name: "Bromine Vapor", Formula: ["Br-2"], State: "Gas", Color: [0.76, 0.18, 0.06], Roughness: 0.5, Metallic: 0, Transparency: 0.36, Density: 3.1, MolarMass: 159.81, Solubility: 3.5, Melt: -7.2, Boil: 58.8, CondensesTo: "Bromine" },
+    { Key: "Br2Gas", Name: "Bromine Vapor", Formula: ["Br-2"], State: "Gas", Color: [0.76, 0.18, 0.06], Roughness: 0.5, Metallic: 0, Transparency: 0.30, Density: 3.1, MolarMass: 159.81, Solubility: 3.5, Melt: -7.2, Boil: 58.8, CondensesTo: "Bromine" },
     { Key: "NitrousOxide", Name: "Nitrous Oxide", Formula: ["N-2", "O"], State: "Gas", Color: [0.92, 0.95, 0.98], Roughness: 0.5, Metallic: 0, Transparency: 0.9, Density: 1.98, MolarMass: 44.01, Solubility: 0.15, Melt: -90.8, Boil: -88.5, OxidizerGas: true },
     { Key: "Argon", Name: "Argon", Formula: ["Ar"], State: "Gas", Color: [0.92, 0.95, 1.0], Roughness: 0.5, Metallic: 0, Transparency: 0.92, Density: 1.78, MolarMass: 39.95, Solubility: 0.005, Melt: -189.3, Boil: -185.8, Inert: true },
     { Key: "Ozone", Name: "Ozone", Formula: ["O-3"], State: "Gas", Color: [0.68, 0.86, 0.98], Roughness: 0.5, Metallic: 0, Transparency: 0.65, Density: 2.14, MolarMass: 48.0, Solubility: 0.01, Melt: -192.7, Boil: -111.9, OxidizerGas: true },
@@ -371,19 +438,25 @@ globalThis.Vessels = [
     { Kind: "Beaker250", Name: "Beaker 250mL", ShortName: "Beaker 250", Shape: "Cylinder", BaseRadius: 0.58, TopRadius: 0.64, NeckRadius: 0.64, Height: 1.52, NeckHeight: 0, Capacity: 250, WidthCm: 7.0, HeightCm: 9.5, Material: "Borosilicate 3.3", MaxTemp: 900, IsPorcelain: false, HasSpout: true, Sealable: false, Graduations: [50, 100, 150, 200, 250], Image: "Assets/Images/Beaker-250.png" },
     { Kind: "Erlenmeyer250", Name: "Erlenmeyer 250mL", ShortName: "Flask 250", Shape: "Conical", BaseRadius: 0.68, TopRadius: 0.22, NeckRadius: 0.22, Height: 1.56, NeckHeight: 0.38, Capacity: 250, WidthCm: 8.5, HeightCm: 13.5, Material: "Borosilicate 3.3", MaxTemp: 900, IsPorcelain: false, HasSpout: false, Sealable: true, Graduations: [50, 100, 150, 200, 250], Image: "Assets/Images/Erlenmeyer-250.png" },
     { Kind: "RoundFlask250", Name: "Boiler 250mL", ShortName: "Boiler 250", Shape: "Round", BaseRadius: 0.62, TopRadius: 0.21, NeckRadius: 0.21, Height: 1.52, NeckHeight: 0.44, Capacity: 250, WidthCm: 8.6, HeightCm: 14.0, Material: "Borosilicate 3.3", MaxTemp: 1200, IsPorcelain: false, HasSpout: false, Sealable: true, Graduations: [], Image: "Assets/Images/Boiler-250.png" },
+    { Kind: "GraduatedCylinder", Name: "Graduated Cylinder 100mL", ShortName: "Cylinder 100", Shape: "Cylinder", BaseRadius: 0.24, TopRadius: 0.24, NeckRadius: 0.24, Height: 2.15, NeckHeight: 0, Capacity: 100, WidthCm: 3.2, HeightCm: 25.0, Material: "Borosilicate 3.3", MaxTemp: 600, IsPorcelain: false, HasSpout: true, Sealable: false, Graduations: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100], IsCylinderBase: true, Image: "Assets/Images/Cylinder.png" },
     { Kind: "ReagentBottle", Name: "Gas Bottle 250mL", ShortName: "Gas Bottle", Shape: "Bottle", BaseRadius: 0.48, TopRadius: 0.26, NeckRadius: 0.26, Height: 1.35, NeckHeight: 0.42, Capacity: 250, WidthCm: 7.0, HeightCm: 12.0, Material: "Borosilicate 3.3", MaxTemp: 800, IsPorcelain: false, HasSpout: false, Sealable: true, Graduations: [], Image: "Assets/Images/Gas-Bottle.png" },
     { Kind: "Dish", Name: "Evaporating Dish", ShortName: "Dish", Shape: "Dish", BaseRadius: 0.34, TopRadius: 0.76, NeckRadius: 0.76, Height: 0.48, NeckHeight: 0, Capacity: 120, WidthCm: 10.0, HeightCm: 4.0, Material: "Glazed Porcelain", MaxTemp: 1250, IsPorcelain: true, HasSpout: true, Sealable: false, Graduations: [], Image: "Assets/Images/Dish.png" },
+    { Kind: "Crucible", Name: "Porcelain Crucible 50mL", ShortName: "Crucible", Shape: "Cylinder", BaseRadius: 0.28, TopRadius: 0.42, NeckRadius: 0.42, Height: 0.72, NeckHeight: 0, Capacity: 50, WidthCm: 5.5, HeightCm: 6.2, Material: "Glazed Porcelain", MaxTemp: 1500, IsPorcelain: true, HasSpout: false, Sealable: false, Graduations: [], Image: "Assets/Images/Crucible.png" },
+    { Kind: "Mortar", Name: "Mortar & Pestle", ShortName: "Mortar", Shape: "Dish", BaseRadius: 0.36, TopRadius: 0.68, NeckRadius: 0.68, Height: 0.62, NeckHeight: 0, Capacity: 150, WidthCm: 11.0, HeightCm: 6.5, Material: "Unglazed Porcelain", MaxTemp: 1000, IsPorcelain: true, HasSpout: true, Sealable: false, Graduations: [], IsMortar: true, Image: "Assets/Images/Mortar.png" },
     { Kind: "WatchGlass", Name: "Watch Glass", ShortName: "Watch Glass", Shape: "Watch", BaseRadius: 0.28, TopRadius: 0.72, NeckRadius: 0.72, Height: 0.24, NeckHeight: 0, Capacity: 45, WidthCm: 9.0, HeightCm: 1.5, Material: "Borosilicate 3.3", MaxTemp: 650, IsPorcelain: false, HasSpout: false, Sealable: false, Graduations: [], Image: "Assets/Images/Watch-Glass.png" },
     { Kind: "Funnel", Name: "Glass Funnel", ShortName: "Funnel", Shape: "Funnel", BaseRadius: 0.065, TopRadius: 0.56, NeckRadius: 0.56, Height: 1.12, NeckHeight: 0, Capacity: 80, WidthCm: 7.5, HeightCm: 11.0, Material: "Borosilicate 3.3", MaxTemp: 650, IsPorcelain: false, HasSpout: false, Sealable: false, Graduations: [], IsFunnel: true, Image: "Assets/Images/Funnel.png" },
+    { Kind: "BuchnerFunnel", Name: "Büchner Filter Funnel", ShortName: "Büchner", Shape: "Buchner", BaseRadius: 0.065, TopRadius: 0.48, NeckRadius: 0.48, Height: 1.25, NeckHeight: 0, Capacity: 120, WidthCm: 8.5, HeightCm: 13.0, Material: "Glazed Porcelain", MaxTemp: 600, IsPorcelain: true, HasSpout: false, Sealable: false, Graduations: [], IsFunnel: true, IsFilter: true, HasFilter: true, Image: "Assets/Images/Büchner.png" },
     { Kind: "Separatory", Name: "Separatory Funnel 250mL", ShortName: "Sep Funnel", Shape: "Separatory", BaseRadius: 0.36, TopRadius: 0.16, NeckRadius: 0.16, Height: 2.1, NeckHeight: 0, Capacity: 250, WidthCm: 7.5, HeightCm: 26.0, Material: "Borosilicate 3.3 & PTFE", MaxTemp: 400, IsPorcelain: false, HasSpout: false, Sealable: true, Graduations: [], IsSeparatory: true, RingSeat: 0.95, Image: "Assets/Images/Separatory-Funnel.png" }
 ]
 
 globalThis.Equipment = [
-    { Kind: "Stand", Name: "Steel Stand", ShortName: "Stand", Category: "Support", Radius: 0.65, Height: 2.2, SupportHeight: 1.08, BaseSupportHeight: 0.11, TargetTemp: 22, HeatRate: 0, HasFlame: false, WidthCm: 12.5, HeightCm: 45.0, Material: "Cast Iron & Stainless Steel", PowerDesc: "Adjustable Ring", Role: "Holds flasks or funnel above burners", Image: "Assets/Images/Stand.png" },
+    { Kind: "Stand", Name: "Steel Stand", ShortName: "Stand", Category: "Support", Radius: 0.65, Height: 2.2, SupportHeight: 1.08, BaseSupportHeight: 0.074, TargetTemp: 22, HeatRate: 0, HasFlame: false, WidthCm: 12.5, HeightCm: 45.0, Material: "Cast Iron & Stainless Steel", PowerDesc: "Adjustable Ring", Role: "Holds flasks or funnel above burners", Image: "Assets/Images/Stand.png" },
     { Kind: "Tripod", Name: "Tripod & Gauze", ShortName: "Tripod", Category: "Support", Radius: 0.68, Height: 0.92, SupportHeight: 0.93, BaseSupportHeight: 0, TargetTemp: 22, HeatRate: 0, HasFlame: false, WidthCm: 13.5, HeightCm: 18.0, Material: "Steel & Wire Gauze", PowerDesc: "Passive Support", Role: "Supports vessels above burners", Image: "Assets/Images/Tripod.png" },
+    { Kind: "HotPlate", Name: "Magnetic Hot Plate", ShortName: "Hot Plate", Category: "Heater", Radius: 0.72, Height: 0.26, SupportHeight: 0.26, BaseSupportHeight: 0.26, TargetTemp: 380, HeatRate: 2.2, HasFlame: false, IsStirrer: true, WidthCm: 15.0, HeightCm: 5.5, Material: "Ceramic Top & Die-Cast Alloy", PowerDesc: "380°C + Magnetic Stir", Role: "Heats and magnetically stirs vessels placed on top", Image: "Assets/Images/Hot-Plate.png" },
     { Kind: "SpiritLamp", Name: "Alcohol Lamp", ShortName: "Alcohol Lamp", Category: "Heater", Radius: 0.42, Height: 0.56, SupportHeight: 0, TargetTemp: 520, HeatRate: 1.8, HasFlame: true, WidthCm: 8.5, HeightCm: 10.0, Material: "Borosilicate & Ceramic", PowerDesc: "Gentle Ethanol Flame", Role: "Heats vessels up to 520°C", Image: "Assets/Images/Spirit-Stove.png" },
-    { Kind: "BunsenBurner", Name: "Bunsen Burner", ShortName: "Bunsen", Category: "Heater", Radius: 0.44, Height: 0.78, SupportHeight: 0, TargetTemp: 960, HeatRate: 3.1, HasFlame: true, WidthCm: 8.0, HeightCm: 14.5, Material: "Cast Bronze & Steel", PowerDesc: "High Roaring Flame", Role: "Heats vessels up to 960°C", Image: "Assets/Images/Bunsen-Burner.png" },
+    { Kind: "BunsenBurner", Name: "Bunsen Burner", ShortName: "Bunsen", Category: "Heater", Radius: 0.44, Height: 0.78, SupportHeight: 0, TargetTemp: 1200, HeatRate: 3.3, HasFlame: true, WidthCm: 8.0, HeightCm: 14.5, Material: "Cast Bronze & Steel", PowerDesc: "High Roaring Flame (1200°C)", Role: "Heats vessels up to 1200°C", Image: "Assets/Images/Bunsen-Burner.png" },
     { Kind: "IceBath", Name: "Ice-Water Bath", ShortName: "Ice Bath", Category: "Cooler", Radius: 0.88, Height: 0.48, SupportHeight: 0.14, TargetTemp: 0, HeatRate: 3.6, HasFlame: false, WidthCm: 18.0, HeightCm: 9.0, Material: "Borosilicate & Ice", PowerDesc: "Rapid Chill Bath", Role: "Cools vessels to 0°C", Image: "Assets/Images/Ice-Bath.png" },
+    { Kind: "FilterPaper", Name: "Filter Paper", ShortName: "Filter Paper", Category: "Filter", Radius: 0.35, Height: 0.45, SupportHeight: 0, BaseSupportHeight: 0, TargetTemp: 22, HeatRate: 0, HasFlame: false, WidthCm: 11.0, HeightCm: 11.0, Material: "Cellulose Filter Paper", PowerDesc: "Solid-Liquid Separation", Role: "Fits inside funnels to separate solids from liquids", IsToolAction: "FilterPaper", Image: "Assets/Images/Filter-Paper.png" },
     { Kind: "GlassTube", Name: "Glass Tube", ShortName: "Glass Tube", Category: "Connector", Radius: 0.45, Height: 0.6, SupportHeight: 0, TargetTemp: 22, HeatRate: 0, HasFlame: false, WidthCm: 1.0, HeightCm: 18.0, Material: "Borosilicate 3.3", PowerDesc: "Gas Transfer Link", Role: "Connects two sealable vessels", IsConnector: true, Image: "Assets/Images/Glass-Tube.png" },
     { Kind: "Cork", Name: "Cork Stopper", ShortName: "Lid / Cork", Category: "Seal", Radius: 0.25, Height: 0.3, SupportHeight: 0, TargetTemp: 22, HeatRate: 0, HasFlame: false, WidthCm: 3.0, HeightCm: 3.0, Material: "Natural Cork", PowerDesc: "Airtight Seal", Role: "Seals sealable flasks & tubes", IsToolAction: "Cork", Image: "Assets/Images/Cork.png" },
     { Kind: "Balloon", Name: "Latex Balloon", ShortName: "Balloon", Category: "Seal", Radius: 0.24, Height: 0.45, SupportHeight: 0, TargetTemp: 22, HeatRate: 0, HasFlame: false, WidthCm: 5.0, HeightCm: 10.0, Material: "Natural Rubber Latex", PowerDesc: "Expandable Gas Trap", Role: "Attaches to sealable outlets & inflates with gas", IsToolAction: "Balloon", Image: "Assets/Images/Balloon.png" }
@@ -393,16 +466,21 @@ globalThis.Tools = [
     { Id: "PhPaper", Name: "pH Test Paper", ShortName: "pH Paper", Image: "Assets/Images/Ph.png" },
     { Id: "Thermometer", Name: "Thermometer", ShortName: "Thermometer", Image: "Assets/Images/Thermometer.png" },
     { Id: "Stir", Name: "Glass Rod", ShortName: "Glass Rod", Image: "Assets/Images/Glass-Rod.png" },
+    { Id: "Pestle", Name: "Pestle (Crush Solids)", ShortName: "Pestle", Image: "Assets/Images/Pestle.png" },
     { Id: "Dropper", Name: "Dropper", ShortName: "Dropper", Image: "Assets/Images/Dropper.png" },
     { Id: "Match", Name: "Match", ShortName: "Match", Image: "Assets/Images/Match.png" },
     { Id: "Freeze", Name: "Freeze Wand", ShortName: "Freeze", Image: "Assets/Images/Freeze.png" },
-    { Id: "Hand", Name: "Move / Pour", ShortName: "Move", Image: ToolIcon("Hand") }
+    { Id: "Hand", Name: "Move / Pour", ShortName: "Move", Image: "Assets/Images/Hand.png" }
 ]
 
 globalThis.NiceSteps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000]
 globalThis.NiceStep = NiceStep
+globalThis.Pcall = Pcall
+globalThis.SafeSetImage = SafeSetImage
 globalThis.ToolIcon = ToolIcon
+globalThis.ApparatusIcon = ApparatusIcon
 globalThis.Create3DReagentJarUrl = Create3DReagentJarUrl
-for (const Item of [...globalThis.Chemicals, ...globalThis.Vessels, ...globalThis.Equipment, ...globalThis.Tools]) {
+
+for (const Item of [...globalThis.Vessels, ...globalThis.Equipment, ...globalThis.Tools]) {
     Item.Image ??= `Assets/Images/${Item.Name.replace(/\s+/g, "-")}.png`
 }

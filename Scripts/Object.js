@@ -204,6 +204,11 @@ globalThis.Vessel = class Vessel extends globalThis.LabObject {
     IsPorcelain = false
     HasSpout = false
     Sealable = true
+    IsFunnel = false
+    IsFilter = false
+    HasFilter = false
+    IsCylinderBase = false
+    IsMortar = false
     IsSeparatory = false
     RingSeat = 0
     Valve = 0
@@ -211,6 +216,7 @@ globalThis.Vessel = class Vessel extends globalThis.LabObject {
     ValveRate = 0
     ValveFlow = 0
     DripAcc = 0
+    FilterAcc = 0
     DropQueue = 0
     DropGap = 0
     DropCount = 0
@@ -236,8 +242,16 @@ globalThis.Vessel = class Vessel extends globalThis.LabObject {
     SloshZ = 0
     SloshVx = 0
     SloshVz = 0
+    InternalSloshX = 0
+    InternalSloshZ = 0
+    InternalSloshVx = 0
+    InternalSloshVz = 0
     SwirlOmega = 0
     SwirlAngle = 0
+    StirBarAngle = 0
+    Foam = 0
+    FoamColumn = 0
+    OnStandBase = false
     Ripples = []
     Temperature = 22
     PrevTemperature = 22
@@ -286,6 +300,10 @@ globalThis.Vessel = class Vessel extends globalThis.LabObject {
             this.Sealable = Config.Sealable ?? true
             this.Graduations = [...(Config.Graduations ?? [])]
             this.IsFunnel = !!Config.IsFunnel
+            this.IsFilter = !!Config.IsFilter
+            this.HasFilter = !!Config.HasFilter
+            this.IsCylinderBase = !!Config.IsCylinderBase
+            this.IsMortar = !!Config.IsMortar
             this.IsSeparatory = !!Config.IsSeparatory
             this.RingSeat = Config.RingSeat ?? 0
         }
@@ -359,23 +377,24 @@ globalThis.Vessel = class Vessel extends globalThis.LabObject {
     GetLayerLayout() {
         const Cap = Math.max(1, this.EffectiveCapacity)
         const SolidLayers = []
-        let Cursor = 0.028
+        const BaseFloor = this.Shape === "Funnel" ? 0.45 : this.Shape === "Buchner" ? 0.57 : 0.028
+        let Cursor = BaseFloor
         let Used = 0
         for (let I = 0; I < this.Solids.length; I++) {
             const S = this.Solids[I]
             Used += S.Volume
-            const Top = Math.min(0.90, Math.max(Cursor + 0.01, 0.008 + this.HeightForVolumeFrac(Used / Cap)))
+            const Top = Math.min(0.90, Math.max(Cursor + 0.01, BaseFloor + this.HeightForVolumeFrac(Used / Cap) * (1 - BaseFloor)))
             SolidLayers.push({ Solid: S, BottomT: Cursor, TopT: Top, IsTop: I === this.Solids.length - 1 })
             Cursor = Top
         }
         const SolidTopT = Cursor
         const LiquidLayers = []
         const SortedLiq = [...this.Liquids].sort((A, B) => B.Density - A.Density)
-        let LiqCursor = SolidTopT > 0.03 ? SolidTopT : 0.028
+        let LiqCursor = SolidTopT > BaseFloor + 0.002 ? SolidTopT : BaseFloor
         for (let I = 0; I < SortedLiq.length; I++) {
             const L = SortedLiq[I]
             Used += L.Volume
-            const Top = Math.min(0.92, Math.max(SolidTopT + 0.015, LiqCursor + 0.005, 0.008 + this.HeightForVolumeFrac(Used / Cap)))
+            const Top = Math.min(0.92, Math.max(SolidTopT + 0.015, LiqCursor + 0.005, BaseFloor + this.HeightForVolumeFrac(Used / Cap) * (1 - BaseFloor)))
             LiquidLayers.push({ Liquid: L, BottomT: LiqCursor, TopT: Top, IsTop: I === SortedLiq.length - 1 })
             LiqCursor = Top
         }
@@ -458,6 +477,11 @@ globalThis.Vessel = class Vessel extends globalThis.LabObject {
             let U = (T - 0.44) / 0.56
             return 0.065 + (this.TopRadius - 0.065) * U
         }
+        if (this.Shape === "Buchner") {
+            if (T < 0.40) return 0.065
+            if (T < 0.56) return 0.065 + (this.TopRadius - 0.065) * ((T - 0.40) / 0.16)
+            return this.TopRadius
+        }
         return this.BaseRadius
     }
 
@@ -509,7 +533,7 @@ globalThis.Vessel = class Vessel extends globalThis.LabObject {
         return ((Lo + U) / Steps) * MaxT
     }
 
-        VolumeUnderPlane(Beta, D) {
+    VolumeUnderPlane(Beta, D) {
         const Sx = this.EffectiveScaleX
         const H = Math.max(0.05, this.EffectiveHeight)
         const Lut = this.VolumeLut
@@ -587,6 +611,8 @@ globalThis.Apparatus = class Apparatus extends globalThis.LabObject {
     TargetTemp = 900
     HeatRate = 2.8
     HasFlame = true
+    IsStirrer = false
+    StirActive = true
     WidthCm = 8.0
     HeightCm = 14.5
     Material = "Cast Iron & Brass"
@@ -620,6 +646,7 @@ globalThis.Apparatus = class Apparatus extends globalThis.LabObject {
             this.TargetTemp = Config.TargetTemp
             this.HeatRate = Config.HeatRate
             this.HasFlame = Config.HasFlame
+            this.IsStirrer = !!Config.IsStirrer
             this.WidthCm = Config.WidthCm ?? 8.0
             this.HeightCm = Config.HeightCm ?? 10.0
             this.Material = Config.Material ?? "Lab Alloy"
@@ -669,6 +696,7 @@ globalThis.SolidObject = class SolidObject extends globalThis.LabObject {
     Grabbed = false
     Highlight = 0
     TargetPos = [0, 0, 0]
+    ContainingVesselId = -1
     SubmergedVesselId = -1
     SubmergedFrac = 0
     WetWorldY = -10
@@ -784,17 +812,6 @@ globalThis.SolidObject = class SolidObject extends globalThis.LabObject {
         return Math.abs(Tip[1]) + Math.abs(Side[1]) * 0.35 + Hx * 0.15
     }
 }
-
-for (const Key of Reflect.ownKeys(NativeObject)) {
-    if (Key === "prototype" || Key === "name" || Key === "length") continue
-    if (Reflect.getOwnPropertyDescriptor(globalThis.Object, Key)) continue
-    Reflect.defineProperty(globalThis.Object, Key, Reflect.getOwnPropertyDescriptor(NativeObject, Key))
-}
-
-Reflect.defineProperty(globalThis.Object, Symbol.hasInstance, {
-    value: Value => Value instanceof NativeObject,
-    configurable: true
-})
 
 globalThis.LabObject.Register("Part", globalThis.Part)
 globalThis.LabObject.Register("Camera", globalThis.Camera)
