@@ -2,6 +2,7 @@ globalThis.ParticleSystem = class ParticleSystem {
     constructor(Physics) {
         this.Physics = Physics
         this.Bubbles = []
+        this.Crystals = []
         this.Sparks = []
         this.Smoke = []
         this.Vapour = []
@@ -29,6 +30,16 @@ globalThis.ParticleSystem = class ParticleSystem {
                 RadialHarmonics: [0.07, 0.04, 0.02],
                 SoftMin: 0.22,
                 SoftMax: 0.30
+            },
+            Crystal: {
+                LobeCount: 4,
+                LobeAmp: 0.16,
+                NoiseAmp: 0.06,
+                StretchScale: 0.10,
+                AngularFreq: 1.5,
+                RadialHarmonics: [0.10, 0.06, 0.03],
+                SoftMin: 0.16,
+                SoftMax: 0.24
             },
             Spark: {
                 LobeCount: 2,
@@ -182,6 +193,7 @@ globalThis.ParticleSystem = class ParticleSystem {
 
     Clear() {
         this.Bubbles.length = 0
+        this.Crystals.length = 0
         this.Sparks.length = 0
         this.Smoke.length = 0
         this.Vapour.length = 0
@@ -338,7 +350,7 @@ globalThis.ParticleSystem = class ParticleSystem {
     EmitFluidExplosionSplatter(Vessel, Power = 2.5) {
         if (!Vessel || Vessel.IsDestroyed) return
         for (const L of Vessel.Liquids) {
-            const Color = [Math.round(L.R * 255), Math.round(L.G * 255), Math.round(L.B * 255)]
+            const Color = [L.R, L.G, L.B]
             const Count = Math.round(Math.min(60, 20 + L.Volume * 0.5))
             for (let I = 0; I < Count; I++) {
                 const Ang = Math.random() * Math.PI * 2
@@ -354,6 +366,94 @@ globalThis.ParticleSystem = class ParticleSystem {
                     Color,
                     false
                 )
+            }
+        }
+    }
+
+    EmitFlashVaporCloud(Vessel, VolumeMl, Color = [0.93, 0.96, 1.0], Superheat = 20, NeckJetOnly = false) {
+        if (!Vessel) return
+        const Sx = Vessel.EffectiveScaleX
+        const EffH = Vessel.EffectiveHeight
+        const Count = Math.min(84, Math.max(14, Math.round(10 + Math.sqrt(Math.max(1, VolumeMl)) * 4.8)))
+        const ForceScale = 1 + Math.min(1.6, Math.max(0, Superheat) / 45)
+        const BaseRad = Math.min(0.18, Math.max(0.06, 0.055 + Math.sqrt(Math.max(1, VolumeMl)) * 0.008))
+
+        for (let I = 0; I < Count; I++) {
+            while (this.Vapour.length >= 520) this.Vapour.shift()
+            const Shape = this.CreateProceduralShape("Vapour")
+            const Ang = Math.random() * Math.PI * 2
+            const Ca = Math.cos(Ang)
+            const Sa = Math.sin(Ang)
+            const Life = 1.8 + Math.random() * 2.2
+            let X
+            let Y
+            let Z
+            let Vx
+            let Vy
+            let Vz
+            if (NeckJetOnly) {
+                const NeckR = Math.max(0.02, Vessel.EffectiveNeckRadius * 0.7)
+                const Rad = Math.sqrt(Math.random()) * NeckR
+                X = Vessel.Position[0] + Ca * Rad
+                Y = Vessel.Position[1] + EffH + Math.random() * 0.08
+                Z = Vessel.Position[2] + Sa * Rad
+                const Spread = (0.15 + Math.random() * 0.55) * ForceScale
+                Vx = Ca * Spread
+                Vy = (1.6 + Math.random() * 2.6) * ForceScale
+                Vz = Sa * Spread
+            } else {
+                const FracY = 0.08 + Math.random() * 0.78
+                const LayerR = Math.max(0.04, Vessel.RadiusAt(FracY) * Sx)
+                const Rad = Math.sqrt(Math.random()) * LayerR * 0.9
+                X = Vessel.Position[0] + Ca * Rad
+                Y = Vessel.Position[1] + FracY * EffH
+                Z = Vessel.Position[2] + Sa * Rad
+                const Out = (1.2 + Math.random() * 2.8) * ForceScale
+                Vx = Ca * Out + (Math.random() - 0.5) * 0.6
+                Vy = (0.9 + Math.random() * 2.9) * ForceScale
+                Vz = Sa * Out + (Math.random() - 0.5) * 0.6
+            }
+            this.Vapour.push({
+                VesselId: -1,
+                X, Y, Z,
+                Vx, Vy, Vz,
+                Radius: BaseRad * (0.75 + Math.random() * 0.85),
+                Life,
+                MaxLife: Life,
+                Color: [Color[0], Color[1], Color[2]],
+                Density: 0.55,
+                Soft: 0.92,
+                Heat: 0,
+                Mode: 0,
+                Shape
+            })
+        }
+
+        if (!NeckJetOnly) {
+            const Puffs = Math.min(24, Math.max(8, Math.round(Count * 0.35)))
+            for (let I = 0; I < Puffs; I++) {
+                while (this.Smoke.length >= 540) this.Smoke.shift()
+                const Shape = this.CreateProceduralShape("Smoke")
+                const Ang = Math.random() * Math.PI * 2
+                const Out = (0.8 + Math.random() * 2.2) * ForceScale
+                const Life = 2.0 + Math.random() * 2.2
+                this.Smoke.push({
+                    VesselId: -1,
+                    X: Vessel.Position[0] + Math.cos(Ang) * 0.08,
+                    Y: Vessel.Position[1] + EffH * (0.3 + Math.random() * 0.55),
+                    Z: Vessel.Position[2] + Math.sin(Ang) * 0.08,
+                    Vx: Math.cos(Ang) * Out,
+                    Vy: (1.1 + Math.random() * 2.4) * ForceScale,
+                    Vz: Math.sin(Ang) * Out,
+                    Radius: BaseRad * (1.05 + Math.random() * 0.75),
+                    Life,
+                    MaxLife: Life,
+                    Color: [Color[0], Color[1], Color[2]],
+                    Soft: 0.95,
+                    Heat: 0,
+                    Mode: 0,
+                    Shape
+                })
             }
         }
     }
@@ -431,6 +531,35 @@ globalThis.ParticleSystem = class ParticleSystem {
             Heat: 0,
             Soft: Shape.SoftBias,
             Mode: 2,
+            Shape
+        })
+    }
+
+    EmitCrystalInLayer(Vessel, MinT, MaxT, Color = [0.85, 0.94, 1.0], Scale = 1.0, FloatUp = false) {
+        if (!Vessel || Vessel.IsDestroyed || this.Crystals.length > 360) return
+        const Span = Math.max(0.01, MaxT - MinT)
+        const T = Math.min(0.90, Math.max(0.03, MinT + Math.random() * Span))
+        const MaxR = Math.max(0.012, Vessel.RadiusAt(T) - 0.025)
+        const Ang = Math.random() * Math.PI * 2
+        const Rad = Math.sqrt(Math.random()) * MaxR
+        const Shape = this.CreateProceduralShape("Crystal")
+        const Size = (0.011 + this.HashSeed(Shape.Seed * 19) * 0.015) * Scale
+        const Life = 1.4 + this.HashSeed(Shape.Seed * 31) * 1.8
+        this.Crystals.push({
+            VesselId: Vessel.Id,
+            X: Math.cos(Ang) * Rad,
+            Y: T * Vessel.Height,
+            Z: Math.sin(Ang) * Rad,
+            Vx: (Math.random() - 0.5) * 0.04,
+            Vy: FloatUp ? (0.05 + Math.random() * 0.10) : -(0.06 + Math.random() * 0.12),
+            Vz: (Math.random() - 0.5) * 0.04,
+            Radius: Size * 0.45,
+            TargetRadius: Size,
+            Life,
+            MaxLife: Life,
+            FloatUp,
+            Color: [Color[0], Color[1], Color[2]],
+            Soft: Shape.SoftBias,
             Shape
         })
     }
@@ -768,9 +897,8 @@ globalThis.ParticleSystem = class ParticleSystem {
     }
 
     VesselGasFloor(Vessel, Layout) {
-        const SolidFloor = (Layout?.SolidTopT ?? 0.03) * Vessel.Height
-        const LiqFloor = Layout?.HasLiquid ? Layout.LiquidTopT * Vessel.Height : 0.03
-        return Math.max(0.03, SolidFloor, LiqFloor)
+        const BaseFloor = (Layout?.SurfaceTopT ?? Math.max(Layout?.SolidTopT ?? 0.03, Layout?.HasLiquid ? Layout.LiquidTopT : 0.03)) * Vessel.Height
+        return Math.max(0.03 * Vessel.Height, BaseFloor)
     }
 
     CollideLocal(Vessel, P, MaxYFrac = 0.98) {
@@ -992,6 +1120,52 @@ globalThis.ParticleSystem = class ParticleSystem {
             if (B.Life <= 0) this.Bubbles.splice(I, 1)
         }
 
+        for (let I = this.Crystals.length - 1; I >= 0; I--) {
+            const C = this.Crystals[I]
+            const Vessel = Map.get(C.VesselId)
+            const Layout = this.LayoutCache.get(C.VesselId)
+            if (!Vessel || Vessel.IsDestroyed || !Layout || !Layout.HasLiquid) {
+                this.Crystals.splice(I, 1)
+                continue
+            }
+            const LiquidTopY = Layout.LiquidTopT * Vessel.Height
+            const SolidFloorY = Math.max(0.028, Layout.SolidTopT) * Vessel.Height
+            const Shape = C.Shape || this.CreateProceduralShape("Crystal")
+            const Turb = this.ComputeLocalTurbulence(Shape, Time, 0.65)
+            C.Vx += Turb[0] * Dt
+            C.Vz += Turb[2] * Dt
+            const TargetVy = C.FloatUp ? 0.07 : -0.10
+            C.Vy += (TargetVy - C.Vy) * Math.min(1, Dt * 2.5)
+            C.X += C.Vx * Dt
+            C.Y += C.Vy * Dt
+            C.Z += C.Vz * Dt
+            if (Math.abs(Vessel.SwirlOmega) > 0.05) {
+                const Ang = Vessel.SwirlOmega * 0.45 * Dt
+                const Cos = Math.cos(Ang)
+                const Sin = Math.sin(Ang)
+                const Rx = C.X * Cos - C.Z * Sin
+                const Rz = C.X * Sin + C.Z * Cos
+                C.X = Rx
+                C.Z = Rz
+            }
+            C.Vx *= (1 - 2.4 * Dt)
+            C.Vz *= (1 - 2.4 * Dt)
+            C.Radius += (C.TargetRadius - C.Radius) * Math.min(1, Dt * 3.8)
+            C.Life -= Dt * 0.45
+            if (C.Y < SolidFloorY + 0.008) {
+                C.Y = SolidFloorY + 0.008
+                C.Vy = 0
+                if (!C.FloatUp) C.Life -= Dt * 0.8
+            }
+            if (C.Y > LiquidTopY - 0.01) {
+                C.Y = LiquidTopY - 0.01
+                C.Vy = 0
+                if (C.FloatUp) C.Life -= Dt * 0.45
+            }
+            this.CollideLocal(Vessel, C)
+            if (C.Life <= 0) this.Crystals.splice(I, 1)
+        }
+
         for (let I = this.Sparks.length - 1; I >= 0; I--) {
             const S = this.Sparks[I]
             const Vessel = Map.get(S.VesselId)
@@ -1205,17 +1379,17 @@ globalThis.ParticleSystem = class ParticleSystem {
             Vp.X += Vp.Vx * Dt
             Vp.Y += Vp.Vy * Dt
             Vp.Z += Vp.Vz * Dt
-            if (Vp.VesselId === -1) Vp.Radius += Dt * 0.025
+            if (Vp.VesselId === -1) Vp.Radius += Dt * 0.04
             Vp.Vx *= (1 - 0.45 * Dt)
             Vp.Vz *= (1 - 0.45 * Dt)
-            Vp.Life -= Dt * (Heavy ? 0.42 : 0.58)
+            Vp.Life -= Dt * (Heavy ? 0.42 : 0.55)
             if (Vp.VesselId !== -1) {
                 if (!Vessel || Vessel.IsDestroyed) { this.Vapour.splice(I, 1); continue }
                 this.StepVesselConfinedGas(Vp, Vessel, Layout, Dt)
             } else {
                 this.DeflectWorldGas(Vp)
             }
-            if (Vp.Life <= 0 || Vp.Y > 5) this.Vapour.splice(I, 1)
+            if (Vp.Life <= 0 || Vp.Y > 6) this.Vapour.splice(I, 1)
         }
 
         for (let I = this.PourDrops.length - 1; I >= 0; I--) {
@@ -1302,6 +1476,29 @@ globalThis.ParticleSystem = class ParticleSystem {
             Out[Base + 9] = 2
             Out[Base + 10] = 0
             Out[Base + 11] = 1 - Life
+            Count++
+        }
+        for (const C of this.Crystals) {
+            if (C.VesselId !== Vessel.Id) continue
+            if (Count >= Max) break
+            const Wp = Mat4.TransformPoint(this.TmpModel, C.X, C.Y, C.Z)
+            const Life = Math.max(0, C.Life / (C.MaxLife || 1))
+            const Shape = C.Shape || this.CreateProceduralShape("Crystal")
+            const Speed = Math.hypot(C.Vx, C.Vy, C.Vz)
+            const ProcRad = this.EvaluateProceduralRadius(Shape, C.Radius * ScaleRad, Life, Speed, Time)
+            const Base = Count * 12
+            Out[Base] = Wp[0]
+            Out[Base + 1] = Wp[1]
+            Out[Base + 2] = Wp[2]
+            Out[Base + 3] = ProcRad
+            Out[Base + 4] = C.Color[0]
+            Out[Base + 5] = C.Color[1]
+            Out[Base + 6] = C.Color[2]
+            Out[Base + 7] = Math.min(1, Life * 2.2)
+            Out[Base + 8] = C.Soft ?? 0.2
+            Out[Base + 9] = 1
+            Out[Base + 10] = 0
+            Out[Base + 11] = Shape.PhaseA / (Math.PI * 2)
             Count++
         }
         return Count

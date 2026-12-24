@@ -64,6 +64,7 @@ globalThis.Physics = class Physics {
         Item.ParentVessel = null
         Item.ParentSupport = null
         Item.OnStandBase = false
+        Item.ShockLevel = 0
         this.Vessels.push(Item)
         this.VesselMap.set(Item.Id, Item)
         return Item
@@ -205,7 +206,7 @@ globalThis.Physics = class Physics {
         Destination.Highlight = Math.max(Destination.Highlight, 0.7)
         if (Destination !== Vessel && Added > 0.01 && Compound.State !== "Gas" && this.Particles) {
             const Layout = Destination.GetLayerLayout()
-            const SurfaceT = Layout.HasLiquid ? Layout.LiquidTopT : Math.max(0.05, Layout.SolidTopT)
+            const SurfaceT = Layout.SurfaceTopT ?? (Layout.HasLiquid ? Layout.LiquidTopT : Math.max(0.05, Layout.SolidTopT))
             const ToY = Destination.Position[1] + SurfaceT * Destination.EffectiveHeight
             const FromY = Vessel.Position[1] + 0.02
             if (FromY > ToY + 0.05) {
@@ -623,13 +624,17 @@ globalThis.Physics = class Physics {
                     if (Dy < 0.22) {
                         V.Heating = true
                         if (Eq.StirActive) V.MagneticStirring = true
-                        HeatEnergy += Eq.TargetTemp * Eq.HeatRate * 35.0 * Dt
+                        if (V.Temperature < Eq.TargetTemp) {
+                            HeatEnergy += (Eq.TargetTemp - V.Temperature) * Eq.HeatRate * 28.0 * Dt
+                        }
                     }
                 } else if (Eq.Category === "Heater" && !Eq.IsStirrer && Dist < Eq.EffectiveRadius + V.EffectiveBaseRadius * 1.1) {
                     const Dy = V.Position[1] - Eq.Position[1]
                     if (Dy >= -0.05 && Dy <= Eq.EffectiveHeight + 1.8) {
                         V.Heating = true
-                        HeatEnergy += Eq.TargetTemp * Eq.HeatRate * 45.0 * Dt
+                        if (V.Temperature < Eq.TargetTemp) {
+                            HeatEnergy += (Eq.TargetTemp - V.Temperature) * Eq.HeatRate * 32.0 * Dt
+                        }
                     }
                 } else if (Eq.Category === "Cooler" && Dist < Eq.EffectiveRadius + 0.38) {
                     const Dy = Math.abs(V.Position[1] - (Eq.Position[1] + Eq.EffectiveSupportHeight))
@@ -672,7 +677,7 @@ globalThis.Physics = class Physics {
                             G.Density
                         )
                     }
-                    if (G.Volume <= 0.05) V.Gases.splice(I, 1)
+                    if (G.Volume <= 0.005) V.Gases.splice(I, 1)
                 }
             }
 
@@ -725,20 +730,38 @@ globalThis.Physics = class Physics {
                     V.Pressure = Math.max(1.0, V.Pressure * (CurrK / PrevK))
                     const HasLiquid = V.TotalLiquidVolume > 0.1
                     let MinBoil = Infinity
+                    let MaxVp = 0
                     if (HasLiquid) {
                         for (const L of V.Liquids) {
                             const Chem = globalThis.Chemicals[L.Kind]
                             if (!Chem) continue
                             const EffBoil = this.Chemistry.EffectiveBoilingPoint(Chem, V.Pressure)
                             if (EffBoil < MinBoil) MinBoil = EffBoil
+                            const BoilK = Math.max(50, (Chem.Boil ?? 100) + 273.15)
+                            const Hvap = Math.max(10, Chem.Hvap ?? 40.66)
+                            const Vp = Math.min(10.0, Math.exp((Hvap * 1000 / 8.31446) * (1 / BoilK - 1 / CurrK)))
+                            if (Vp > MaxVp) MaxVp = Vp
                         }
                     }
-                    if (HasLiquid && Number.isFinite(MinBoil) && V.Temperature >= MinBoil - 2) {
-                        V.Pressure += (V.Temperature - (MinBoil - 5)) * 0.024 * Dt
+                    if (HasLiquid && MaxVp > 1.0) {
+                        const TargetVp = 1.0 + (MaxVp - 1.0) * 0.85
+                        if (V.Pressure < TargetVp) V.Pressure += (TargetVp - V.Pressure) * Math.min(1, Dt * 1.4)
                     }
-                    if (this.ExplosionsEnabled && V.Pressure > 3.4) {
-                        this.Chemistry.ShatterVessel(V)
-                        continue
+                    if (HasLiquid && Number.isFinite(MinBoil) && V.Temperature >= MinBoil - 2) {
+                        V.Pressure += (V.Temperature - (MinBoil - 5)) * 0.030 * Dt
+                    }
+                    if (V.Pressure > 3.4) {
+                        if (this.ExplosionsEnabled) {
+                            this.Chemistry.ShatterVessel(V)
+                            continue
+                        } else {
+                            V.Sealed = false
+                            V.Pressure = 1.0
+                            if (this.Particles) {
+                                this.Particles.EmitBurst(V.Position[0], V.Position[1] + V.EffectiveHeight, V.Position[2], 0.9, [0.92, 0.96, 1.0])
+                            }
+                            this.Chemistry.ReleaseSuperheatedVessel(V)
+                        }
                     }
                 } else {
                     V.Pressure += (1.0 - V.Pressure) * Math.min(1, Dt * 5)
@@ -814,6 +837,11 @@ globalThis.Physics = class Physics {
             V.SloshX = Math.max(-0.45, Math.min(0.45, V.SloshX + V.SloshVx * Dt))
             V.SloshZ = Math.max(-0.45, Math.min(0.45, V.SloshZ + V.SloshVz * Dt))
 
+            const SloshSpd = Math.hypot(V.SloshVx, V.SloshVz)
+            if (SloshSpd > 2.4) {
+                V.ShockLevel = Math.max(V.ShockLevel ?? 0, SloshSpd * 0.85)
+            }
+
             const IntSpring = 9.5 / EffR
             const IntDamp = 3.2
             V.InternalSloshVx += (-IntSpring * (V.InternalSloshX - V.SloshX * 0.68) - IntDamp * V.InternalSloshVx) * Dt
@@ -840,25 +868,32 @@ globalThis.Physics = class Physics {
     #StepVesselCondensation(V, Dt) {
         if (V.IsPorcelain || V.IsDestroyed) return
         const HasLiquid = V.TotalLiquidVolume > 0.1
-        let TargetCond = 0
+        const HasCondensableGas = V.Gases.some(G => !!this.Chemistry.FindCondensationTarget(globalThis.Chemicals[G.Kind]))
 
-        if (V.Cooling || V.Temperature < this.AmbientTemperature - 4) {
-            const ColdDelta = Math.max(0, this.AmbientTemperature - V.Temperature)
-            TargetCond = Math.min(1.0, ColdDelta * 0.065)
-        } else if (HasLiquid && V.Temperature > 42) {
-            const HeatDelta = Math.max(0, V.Temperature - this.AmbientTemperature)
-            const BoilBoost = V.Temperature > 88 ? 1.5 : 1.0
-            const SealedBoost = (V.Sealed || V.HasBalloon) ? 1.4 : 1.0
-            TargetCond = Math.min(1.0, HeatDelta * 0.016 * BoilBoost * SealedBoost)
+        let OuterCond = 0
+        if (this.Humidity > 0.5) {
+            const Rh = Math.max(0.5, Math.min(100, this.Humidity))
+            const Tamb = this.AmbientTemperature
+            const Gamma = Math.log(Rh / 100) + (17.625 * Tamb) / (243.04 + Tamb)
+            const DewPoint = (243.04 * Gamma) / (17.625 - Gamma)
+            if (V.Temperature < DewPoint) {
+                OuterCond = Math.min(1.0, (DewPoint - V.Temperature) * 0.08 * (Rh / 70))
+            }
         }
 
-        if (V.Heating && V.Temperature > 95) {
-            TargetCond = 0
+        let InnerCond = 0
+        if ((HasLiquid || HasCondensableGas) && !(V.Heating && V.Temperature > 115)) {
+            if (V.Temperature > 42) {
+                const HeatDelta = Math.max(0, V.Temperature - Math.max(20, this.AmbientTemperature))
+                const BoilBoost = V.Temperature > 88 ? 1.45 : 1.0
+                const SealedBoost = (V.Sealed || V.HasBalloon) ? 1.4 : 1.0
+                InnerCond = Math.min(1.0, HeatDelta * 0.014 * BoilBoost * SealedBoost)
+            }
         }
 
-        TargetCond = Math.min(1, TargetCond * (0.25 + this.Humidity / 60))
+        const TargetCond = Math.max(OuterCond, InnerCond)
         const PrevCond = V.Condensation ?? 0
-        const Rate = TargetCond > PrevCond ? 0.35 : 0.18
+        const Rate = TargetCond > PrevCond ? 0.35 : 0.22
         V.Condensation = Math.max(0, Math.min(1, PrevCond + (TargetCond - PrevCond) * Math.min(1, Dt * Rate)))
     }
 
@@ -1388,6 +1423,10 @@ globalThis.Physics = class Physics {
         const Rvx = Obj.Velocity[0] - V.Velocity[0]
         const Rvy = Obj.Velocity[1] - V.Velocity[1]
         const Rvz = Obj.Velocity[2] - V.Velocity[2]
+        const ImpactSpd = Math.hypot(Rvx, Rvy, Rvz)
+        if (ImpactSpd > 2.2) {
+            V.ShockLevel = Math.max(V.ShockLevel ?? 0, ImpactSpd * 1.45)
+        }
         Obj.Velocity[0] = V.Velocity[0] + Rvx * Keep
         Obj.Velocity[1] = V.Velocity[1] + Rvy * Keep
         Obj.Velocity[2] = V.Velocity[2] + Rvz * Keep
@@ -1406,7 +1445,7 @@ globalThis.Physics = class Physics {
             const TangZ = (RelX / Math.max(Horiz, 1e-4)) * SwirlSpd
             Obj.Velocity[0] += (TangX - Obj.Velocity[0]) * Math.min(1, SubDt * 3.0)
             Obj.Velocity[2] += (TangZ - Obj.Velocity[2]) * Math.min(1, SubDt * 3.0)
-            Obj.AngularVelocity[1] += (V.SwirlOmega * 0.45 - Obj.AngularVelocity[1]) * Math.min(1, SubDt * 3.5)
+            Obj.AngularVelocity[1] += (-V.SwirlOmega * 0.45 - Obj.AngularVelocity[1]) * Math.min(1, SubDt * 3.5)
         }
 
         if (Math.hypot(Rvx, Rvz) > 0.14 && Math.random() < 20 * SubDt) {
@@ -1697,6 +1736,9 @@ globalThis.Physics = class Physics {
                     const D = Math.hypot(Wx - Eq.Position[0], Wz - Eq.Position[2])
                     if (D < Eq.EffectiveRadius + 0.38 && Wy >= MinFlameY && Wy <= MaxFlameY) {
                         Heated = true
+                        if (!Obj.Burning && !Obj.BurnEnd) {
+                            Obj.BurnEnd = Hull.Points[I * 4 + 1] >= 0 ? 1 : -1
+                        }
                         Obj.Temperature += (Eq.TargetTemp - Obj.Temperature) * Math.min(1, 0.55 * Eq.HeatRate * Dt)
                         break
                     }
@@ -1902,7 +1944,7 @@ globalThis.Physics = class Physics {
                 G = Top.G
                 B = Top.B
                 Amt = this.#TransferLiquid(Top, Dest, Want)
-                if (Top.Volume <= 0.05) {
+                if (Top.Volume <= 0.005) {
                     const Index = Source.Liquids.indexOf(Top)
                     if (Index !== -1) Source.Liquids.splice(Index, 1)
                 }
@@ -1926,7 +1968,7 @@ globalThis.Physics = class Physics {
                 }
                 Top.Volume -= Amt
                 if (Amt > 0) this.Chemistry.StirVessel(Dest, Dt * 3.5)
-                if (Top.Volume <= 0.05) {
+                if (Top.Volume <= 0.005) {
                     const Index = Source.Solids.indexOf(Top)
                     if (Index !== -1) Source.Solids.splice(Index, 1)
                 }
@@ -1945,7 +1987,7 @@ globalThis.Physics = class Physics {
                 B = Top.B
                 IsGas = true
                 IsSolid = false
-                if (Top.Volume <= 0.05) {
+                if (Top.Volume <= 0.005) {
                     const Index = Source.Gases.indexOf(Top)
                     if (Index !== -1) Source.Gases.splice(Index, 1)
                 }
@@ -1983,7 +2025,7 @@ globalThis.Physics = class Physics {
         }
 
         const DestLayout = Dest.GetLayerLayout()
-        const SurfaceT = DestLayout.HasLiquid ? DestLayout.LiquidTopT : Math.max(0.05, DestLayout.SolidTopT)
+        const SurfaceT = DestLayout.SurfaceTopT ?? (DestLayout.HasLiquid ? DestLayout.LiquidTopT : Math.max(0.05, DestLayout.SolidTopT))
         const ToX = Target.IsFunnel ? Target.Position[0] : LipX
         const ToY = Target.IsFunnel
             ? Target.Position[1] + Target.EffectiveHeight * 0.8
@@ -2118,7 +2160,7 @@ globalThis.Physics = class Physics {
         const Bypass = Best.IsFunnel && !Best.HasFilter
         const Dest = Bypass ? (this.FunnelDestination(Best) ?? Best) : Best
         const Layout = Dest.GetLayerLayout()
-        const SurfaceT = Layout.HasLiquid ? Layout.LiquidTopT : Math.max(0.03, Layout.SolidTopT)
+        const SurfaceT = Layout.SurfaceTopT ?? (Layout.HasLiquid ? Layout.LiquidTopT : Math.max(0.03, Layout.SolidTopT))
         return { Dest, LandY: Math.min(Tip[1] - 0.02, Dest.Position[1] + SurfaceT * Dest.EffectiveHeight) }
     }
 
@@ -2132,7 +2174,7 @@ globalThis.Physics = class Physics {
         const Packet = this.#DetachLiquid(Layer, Ml)
         if (!Packet) return
         Packet.Temp = V.Temperature
-        if (Layer.Volume <= 0.04) {
+        if (Layer.Volume <= 0.005) {
             const Index = V.Liquids.indexOf(Layer)
             if (Index !== -1) V.Liquids.splice(Index, 1)
         }
@@ -2211,7 +2253,7 @@ globalThis.Physics = class Physics {
             if (Flow <= 0.0005) continue
             const Tip = [V.Position[0], V.Position[1] + 0.02 * V.EffectiveScaleY, V.Position[2]]
             const Layout = Dest.GetLayerLayout()
-            const SurfaceT = Layout.HasLiquid ? Layout.LiquidTopT : Math.max(0.03, Layout.SolidTopT)
+            const SurfaceT = Layout.SurfaceTopT ?? (Layout.HasLiquid ? Layout.LiquidTopT : Math.max(0.03, Layout.SolidTopT))
             const Target = { Dest, LandY: Math.min(Tip[1] - 0.02, Dest.Position[1] + SurfaceT * Dest.EffectiveHeight) }
             const DropMl = 0.25
             V.FilterAcc += Flow

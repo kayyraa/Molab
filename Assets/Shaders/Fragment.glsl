@@ -349,7 +349,9 @@ void main() {
     float FrostAdd = 0.0;
     vec3 CondShade = vec3(0.0);
     if (Condensation > 0.01 && VLocalPos.y > 0.02) {
-        float UpperMask = smoothstep(max(0.01, LiquidTopY - 0.015), max(0.06, LiquidTopY + 0.07), VLocalPos.y) * smoothstep(Height * 0.99, Height * 0.88, VLocalPos.y);
+        float UpperMask = LiquidTopY > 0.01
+            ? smoothstep(max(0.01, LiquidTopY - 0.015), max(0.06, LiquidTopY + 0.07), VLocalPos.y) * smoothstep(Height * 0.99, Height * 0.88, VLocalPos.y)
+            : 0.0;
         float ColdMask = smoothstep(16.0, 2.0, VesselTemp) * smoothstep(Height * 0.85, Height * 0.12, VLocalPos.y);
         float CondArea = clamp(Condensation * max(UpperMask, ColdMask), 0.0, 1.0);
         if (CondArea > 0.01) {
@@ -360,13 +362,14 @@ void main() {
 
             float MistNoise = Noise2V(vec2(AngFrac * WrapCoarse * 0.8, VLocalPos.y * 12.0));
             float Frost = CondArea * (0.48 + 0.52 * MistNoise);
+            float FrostBoost = smoothstep(2.0, -6.0, VesselTemp);
 
             vec2 GradC;
             float DropC = CondensationDrops(vec2(AngFrac * WrapCoarse, VLocalPos.y * 16.0), WrapCoarse, CondArea, GradC);
             vec2 GradF;
             float DropF = CondensationDrops(vec2(AngFrac * WrapFine + 3.1, VLocalPos.y * 32.0 + 1.7), WrapFine, CondArea, GradF);
 
-            float DropFill = max(DropC, DropF * 0.85);
+            float DropFill = max(DropC, DropF * 0.85) * (1.0 - FrostBoost * 0.72);
             vec2 Grad = DropC >= DropF * 0.85 ? GradC : GradF;
 
             vec3 Up = abs(N.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
@@ -378,9 +381,9 @@ void main() {
             float DropShadow = smoothstep(0.2, 0.92, Grad.y) * 0.14 * DropFill;
 
             float NdotL = max(dot(N, SunDir), 0.0);
-            vec3 FrostCol = vec3(0.88, 0.94, 0.99) * (0.68 + 0.32 * NdotL);
-            FrostAdd = clamp(Frost * 0.34 + DropFill * 0.36, 0.0, 0.62);
-            CondShade = FrostCol * Frost * 0.42 + vec3(0.95, 0.98, 1.0) * (DropSpec + DropRim) - vec3(0.15, 0.24, 0.36) * DropShadow;
+            vec3 FrostCol = vec3(0.90, 0.95, 1.0) * (0.72 + 0.28 * NdotL);
+            FrostAdd = clamp(Frost * mix(0.32, 0.50, FrostBoost) + DropFill * 0.34, 0.0, 0.62);
+            CondShade = FrostCol * Frost * mix(0.42, 0.58, FrostBoost) + vec3(0.95, 0.98, 1.0) * (DropSpec + DropRim) - vec3(0.15, 0.24, 0.36) * DropShadow;
         }
     }
 
@@ -445,20 +448,26 @@ void main() {
 
     if (VMatId > 5.5 && VMatId < 6.5) {
         float Dist = length(VLocalPos.xz);
-        float GridX = abs(fract(VLocalPos.x * 24.0) - 0.5);
-        float GridZ = abs(fract(VLocalPos.z * 24.0) - 0.5);
+        float GridX = abs(fract(VLocalPos.x * 26.0) - 0.5);
+        float GridZ = abs(fract(VLocalPos.z * 26.0) - 0.5);
         float Wire = smoothstep(0.18, 0.08, min(GridX, GridZ));
-        float Ceramic = smoothstep(0.24, 0.20, Dist);
+        float Ceramic = smoothstep(0.28, 0.24, Dist);
         float Spec = pow(max(dot(N, H), 0.0), 36.0) * 0.45;
-        vec3 WireCol = vec3(0.58, 0.62, 0.68) * (0.45 + 0.55 * NdotL) + vec3(1.0) * Spec;
-        vec3 CerCol = vec3(0.93, 0.94, 0.96) * (0.55 + 0.45 * NdotL);
+        vec3 WireCol = vec3(0.62, 0.66, 0.72) * (0.48 + 0.52 * NdotL) + vec3(1.0) * Spec;
+        vec3 CerCol = vec3(0.94, 0.95, 0.97) * (0.58 + 0.42 * NdotL);
         vec3 Col = mix(WireCol, CerCol, Ceramic);
-        float Alpha = max(Ceramic, Wire * 0.85);
+        float Alpha = max(Ceramic, Wire * 0.88);
         if (Alpha < 0.1) discard;
         if (HasCustomColor > 0.5) Col = mix(Col, CustomColor, 0.45);
         Col += PointLightTerm(VWorldPos, N, V, 32.0, 0.25, 0.15) * Col;
         Col = mix(Col, vec3(0.65, 0.92, 1.0), Highlight * 0.30);
         OutColor = vec4(Col, 1.0);
+        return;
+    }
+
+    if (VMatId > 8.5 && VMatId < 9.5) {
+        vec3 LedCol = Active > 0.5 ? vec3(1.85, 0.34, 0.12) : vec3(0.22, 0.06, 0.05);
+        OutColor = vec4(mix(LedCol, vec3(0.65, 0.92, 1.0), Highlight * 0.35), 1.0);
         return;
     }
 
@@ -471,12 +480,12 @@ void main() {
         Metal = 0.42;
         Rough = 0.55;
     } else if (VMatId < 1.5) {
-        Albedo = vec3(0.68, 0.54, 0.32);
-        Metal = 0.86;
-        Rough = 0.28;
+        Albedo = vec3(0.72, 0.56, 0.30);
+        Metal = 0.88;
+        Rough = 0.25;
     } else if (VMatId < 2.5) {
         Albedo = vec3(0.76, 0.79, 0.84);
-        Metal = 0.88;
+        Metal = 0.90;
         Rough = 0.22;
     } else if (VMatId < 4.5) {
         Albedo = vec3(0.96, 0.95, 0.92);
@@ -486,22 +495,32 @@ void main() {
         Albedo = vec3(0.95, 0.96, 0.98);
         Metal = 0.0;
         Rough = 0.25;
-    } else {
-        Albedo = vec3(0.86, 0.28, 0.22);
+    } else if (VMatId < 8.5) {
+        Albedo = vec3(0.86, 0.24, 0.20);
         Metal = 0.05;
-        Rough = 0.50;
+        Rough = 0.42;
+    } else {
+        Albedo = vec3(0.08, 0.09, 0.11);
+        Metal = 0.0;
+        Rough = 0.82;
     }
 
     if (HasCustomColor > 0.5 && VMatId < 3.5) {
         Albedo = mix(Albedo, CustomColor, 0.65);
     }
 
-    float Spec = pow(max(dot(N, H), 0.0), mix(96.0, 14.0, Rough)) * mix(0.28, 0.95, Metal);
+    float Spec = pow(max(dot(N, H), 0.0), mix(96.0, 14.0, Rough)) * mix(0.24, 0.95, Metal);
     float Rim = pow(1.0 - NdotV, 3.0) * 0.20;
     vec3 Diffuse = Albedo * (0.42 + 0.58 * NdotL) * (1.0 - Metal * 0.45);
     vec3 EnvSpec = Env * Albedo * Metal * 0.65;
     vec3 PtLight = PointLightTerm(VWorldPos, N, V, mix(64.0, 12.0, Rough), 0.28, mix(0.2, 0.85, Metal));
     vec3 Col = Diffuse + EnvSpec + mix(vec3(1.0), Albedo, Metal) * (Spec + Rim) + PtLight * mix(vec3(1.0), Albedo, 0.5);
+
+    if (EquipType == 7 && VMatId > 4.5 && VMatId < 5.5 && Active > 0.5) {
+        float PlateDist = length(VLocalPos.xz - vec2(0.0, -0.02));
+        Col += vec3(0.30, 0.07, 0.02) * smoothstep(0.54, 0.04, PlateDist) * Active;
+    }
+
     Col = mix(Col, vec3(0.65, 0.92, 1.0), Highlight * 0.35);
     OutColor = vec4(Col, 1.0);
 }
@@ -544,23 +563,26 @@ void main() {
     if (!gl_FrontFacing) N = -N;
     vec3 V = normalize(CameraPos - VWorldPos);
     vec3 SunDir = normalize(vec3(-0.45, 0.85, 0.55));
+    vec3 FillDir = normalize(vec3(0.72, 0.25, -0.45));
     float NdotV = max(dot(N, V), 0.0);
     float NdotL = max(dot(N, SunDir), 0.0);
+    float FillL = max(dot(N, FillDir), 0.0) * 0.24;
     vec3 H = normalize(V + SunDir);
 
-    float Spec = pow(max(dot(N, H), 0.0), 48.0) * 0.65;
-    float Fresnel = pow(1.0 - NdotV, 2.6);
-    float Subsurf = pow(clamp(dot(V, -SunDir) * 0.5 + 0.5, 0.0, 1.0), 2.2) * 0.42;
+    float Stretch = clamp(Inflation * 0.68, 0.0, 1.0);
+    float Spec = pow(max(dot(N, H), 0.0), mix(26.0, 56.0, Stretch)) * mix(0.28, 0.52, Stretch);
+    float Fresnel = pow(1.0 - NdotV, 2.8);
+    float Subsurf = pow(clamp(dot(V, -SunDir) * 0.5 + 0.5, 0.0, 1.0), 2.2) * (0.24 + 0.26 * Stretch);
 
-    float GasMask = smoothstep(0.06, 0.42, VU) * clamp(Inflation * 1.3, 0.0, 1.0);
-    vec3 RubberCol = mix(BalloonColor, GasColor * 0.92 + BalloonColor * 0.25, clamp(GasDensity * 1.4, 0.0, 0.80) * GasMask * NdotV);
-    vec3 PtLight = PointLightTerm(VWorldPos, N, V, 42.0, 0.35, 0.30);
+    float GasMask = smoothstep(0.08, 0.44, VU) * clamp(Inflation * 1.25, 0.0, 1.0);
+    vec3 RubberCol = mix(BalloonColor, GasColor * 0.92 + BalloonColor * 0.25, clamp(GasDensity * 1.35, 0.0, 0.78) * GasMask * NdotV);
+    vec3 PtLight = PointLightTerm(VWorldPos, N, V, 36.0, 0.35, 0.22);
 
-    vec3 Col = RubberCol * (0.42 + 0.58 * NdotL + Subsurf) + vec3(1.0) * (Spec + Fresnel * 0.28) + PtLight * RubberCol;
+    vec3 Col = RubberCol * (0.44 + 0.52 * NdotL + FillL + Subsurf) + vec3(1.0) * (Spec + Fresnel * 0.22) + PtLight * RubberCol;
     Col = mix(Col, vec3(0.65, 0.92, 1.0), Highlight * 0.30);
 
-    float Alpha = clamp(mix(0.86, 0.54, clamp(Inflation * 0.70, 0.0, 1.0)) + Fresnel * 0.30 + Spec * 0.22, 0.46, 0.96);
-    if (!gl_FrontFacing) Alpha *= 0.42;
+    float Alpha = clamp(mix(0.92, 0.62, Stretch) + Fresnel * 0.26 + Spec * 0.16, 0.52, 0.97);
+    if (!gl_FrontFacing) Alpha *= 0.44;
     OutColor = vec4(Col, Alpha);
 }
 #endif
@@ -580,6 +602,7 @@ uniform float CoatMinY;
 uniform float CoatMaxY;
 uniform vec3 CoatColor;
 uniform float Temperature;
+uniform float BurnEnd;
 uniform float Highlight;
 out vec4 OutColor;
 
@@ -619,7 +642,10 @@ void main() {
     vec3 PtLight = PointLightTerm(VWorldPos, N, V, mix(80.0, 14.0, EffRough), 0.32, mix(0.25, 0.9, EffMetal));
 
     float HeatFrac = clamp((Temperature - 450.0) / 850.0, 0.0, 1.0);
-    vec3 ThermalGlow = mix(vec3(1.1, 0.14, 0.02), vec3(3.8, 2.2, 0.75), HeatFrac * HeatFrac) * HeatFrac;
+    float TipMask = abs(BurnEnd) > 0.5
+        ? (BurnEnd > 0.0 ? smoothstep(0.18, 0.50, VLocalPos.y) : smoothstep(-0.18, -0.50, VLocalPos.y))
+        : 1.0;
+    vec3 ThermalGlow = mix(vec3(1.1, 0.14, 0.02), vec3(3.8, 2.2, 0.75), HeatFrac * HeatFrac) * HeatFrac * TipMask;
 
     vec3 Col = Diffuse + EnvSpec + mix(vec3(1.0), Albedo, EffMetal) * (Spec + Rim) + vec3(1.0) * WetSpec + PtLight * mix(vec3(1.0), Albedo, 0.4) + ThermalGlow;
     Col = mix(Col, vec3(0.65, 0.92, 1.0), Highlight * 0.35);
@@ -930,6 +956,8 @@ uniform vec3 CameraPos;
 uniform vec3 BaseColor;
 uniform float Roughness;
 uniform float Metallic;
+uniform float Transparency;
+uniform float IsFrozen;
 uniform float Wetness;
 uniform float Emissive;
 uniform float GrainScale;
@@ -968,10 +996,11 @@ float PowNoise3(vec3 P) {
     return mix(Bot, Top, F.z);
 }
 
-float DisorderedPowderVoro(vec3 P, out vec3 CellN, out float GrainIdVal) {
+float DisorderedPowderVoro(vec3 P, out vec3 CellN, out float GrainIdVal, out float EdgeDist) {
     vec3 I = floor(P);
     vec3 F = fract(P);
     float MinD = 2.0;
+    float SecondD = 2.0;
     vec3 BestDelta = vec3(0.0);
     uvec3 BestCell = uvec3(0u);
     for (int Z = -1; Z <= 1; Z++) {
@@ -983,15 +1012,19 @@ float DisorderedPowderVoro(vec3 P, out vec3 CellN, out float GrainIdVal) {
                 vec3 D = O + J - F;
                 float Dist = length(D);
                 if (Dist < MinD) {
+                    SecondD = MinD;
                     MinD = Dist;
                     BestDelta = D;
                     BestCell = Cell;
+                } else if (Dist < SecondD) {
+                    SecondD = Dist;
                 }
             }
         }
     }
     CellN = normalize(-BestDelta + vec3(0.0001));
     GrainIdVal = PowHashVec3(BestCell).y;
+    EdgeDist = max(0.0, SecondD - MinD);
     return MinD;
 }
 
@@ -999,14 +1032,48 @@ void main() {
     if (ClipDiscard(VLocalPos, VPart)) discard;
 
     vec3 N = normalize(VNormal);
+    if (!gl_FrontFacing) N = -N;
     vec3 V = normalize(CameraPos - VWorldPos);
     vec3 SunDir = normalize(vec3(-0.45, 0.85, 0.55));
     float Gs = max(GrainScale, 0.22);
 
+    if (IsFrozen > 0.5) {
+        vec3 P = VLocalPos * (14.0 * Gs);
+        vec3 CrystN;
+        float CrystId;
+        float EdgeD;
+        DisorderedPowderVoro(P, CrystN, CrystId, EdgeD);
+        float FineNoise = PowNoise3(P * 2.6 + CrystN * 1.4);
+        vec3 PerturbN = normalize(mix(N, normalize(N + CrystN * 0.42 + vec3(FineNoise - 0.5) * 0.18), 0.65));
+
+        float NdotV = max(dot(PerturbN, V), 0.0);
+        float NdotL = max(dot(PerturbN, SunDir), 0.0);
+        vec3 H = normalize(V + SunDir);
+        float Fresnel = pow(1.0 - NdotV, 2.8);
+        float Spec = pow(max(dot(PerturbN, H), 0.0), mix(92.0, 48.0, Roughness)) * mix(1.05, 0.72, Roughness);
+        float Vein = smoothstep(0.11, 0.015, EdgeD);
+        float TopRim = VPart > 1.5 ? smoothstep(0.84, 0.99, VRadial) * 0.30 : 0.0;
+
+        vec3 IceTint = BaseColor * (0.86 + 0.18 * CrystId);
+        vec3 IceCol = mix(IceTint, vec3(0.95, 0.985, 1.0), 0.30 * Vein + 0.35 * Fresnel + TopRim * 0.35);
+        vec3 Lit = IceCol * (0.62 + 0.40 * NdotL) + vec3(0.96, 0.99, 1.0) * (Spec + Fresnel * 0.30);
+        Lit += PointLightTerm(VWorldPos, PerturbN, V, 76.0, 0.25, 0.55) * IceCol;
+
+        if (Transparency > 0.05) {
+            float Alpha = clamp(mix(0.86, 0.28, Transparency) + Fresnel * 0.42 + Spec * 0.26 + Vein * 0.18 + TopRim * 0.24, 0.24, 0.92);
+            if (!gl_FrontFacing) Alpha *= 0.44;
+            OutColor = vec4(Lit, Alpha);
+            return;
+        }
+        OutColor = vec4(Lit, 1.0);
+        return;
+    }
+
     vec3 P = VLocalPos * (58.0 * Gs);
     vec3 GrainN;
     float GrainId;
-    float VoroDist = DisorderedPowderVoro(P, GrainN, GrainId);
+    float EdgeD;
+    float VoroDist = DisorderedPowderVoro(P, GrainN, GrainId, EdgeD);
 
     float Micro1 = PowNoise3(P * 3.2);
     float Micro2 = PowNoise3(P * 7.4 + GrainN * 1.5);
@@ -1086,11 +1153,14 @@ void main() {
     }
 
     if (Mode > 0.5) {
-        float Spec = pow(max(dot(N, H), 0.0), 54.0) * 0.78;
-        float FacetShade = max(0.35, dot(N, SunDir) * 0.5 + 0.5);
-        float EdgeGlint = pow(1.0 - NdotV, 2.5) * 0.45;
-        vec3 CrystCol = VColor * FacetShade + vec3(1.0) * (Spec + EdgeGlint);
-        float Alpha = clamp((0.85 + Spec * 0.35) * LifeFade, 0.1, 0.98);
+        vec3 CrossP = cross(dFdx(VWorldPos), dFdy(VWorldPos));
+        vec3 FlatN = length(CrossP) > 1e-6 ? normalize(CrossP) : N;
+        if (dot(FlatN, V) < 0.0) FlatN = -FlatN;
+        float Spec = pow(max(dot(FlatN, H), 0.0), 86.0) * 1.15;
+        float FacetShade = max(0.42, dot(FlatN, SunDir) * 0.45 + 0.55);
+        float EdgeGlint = pow(1.0 - max(dot(FlatN, V), 0.0), 2.4) * 0.58;
+        vec3 CrystCol = mix(VColor * FacetShade, vec3(0.96, 0.99, 1.0), EdgeGlint * 0.65) + vec3(1.0) * Spec;
+        float Alpha = clamp((0.52 + EdgeGlint * 0.35 + Spec * 0.40) * LifeFade, 0.12, 0.90);
         if (Alpha < 0.02) discard;
         OutColor = vec4(CrystCol, Alpha);
         return;

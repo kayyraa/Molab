@@ -143,7 +143,7 @@ function LoadFavorites() {
         const Raw = localStorage.getItem("MolabFavorites")
         if (Raw) return new Set(JSON.parse(Raw))
     } catch {}
-    return new Set(["Water", "Hcl", "NaohSolid", "CopperMetal", "Magnesium", "PermanganateSolid", "Ethanol", "Agno3Solid", "GoldMetal", "Bleach"])
+    return new Set(["Water", "Hcl", "NaohSolid", "CopperMetal", "Magnesium", "PermanganateSolid", "Ethanol", "Agno3Solid", "GoldMetal", "Bleach", "Nitroglycerin"])
 }
 
 const FavoritesSet = LoadFavorites()
@@ -1069,7 +1069,7 @@ function ClassifyEquation(Eq) {
     if (Eq.includes("Precipitate") || Eq.includes("↓")) return "Precipitation"
     if (Eq.includes("Thermite")) return "High-Exotherm Thermite"
     if (Eq.includes("Dehydration")) return "Acid Dehydration"
-    if (Eq.includes("Melting") || Eq.includes("Sublimation") || Eq.includes("Condensation")) return "Phase Change"
+    if (Eq.includes("Melting") || Eq.includes("Freezing") || Eq.includes("Sublimation") || Eq.includes("Condensation") || Eq.includes("Flash Vaporization")) return "Phase Change"
     if (Eq.includes("→") || Eq.includes("decomp")) return "Decomposition"
     return "Chemical Reaction"
 }
@@ -1396,6 +1396,7 @@ function OpenContextMenu(Target) {
                     Target.HasBalloon = false
                 } else if (AppPhysics.Particles) {
                     AppPhysics.Particles.ReleaseVesselPlume(Target)
+                    AppPhysics.Chemistry.ReleaseSuperheatedVessel(Target)
                 }
                 OpenContextMenu(Target)
             })
@@ -1436,6 +1437,7 @@ function OpenContextMenu(Target) {
             Target.Mixed = false
             Target.Burning = false
             Target.IgniteTimer = 0
+            Target.ShockLevel = 0
         })
         Actions.append(EmptyBtn)
         ContextMenu.append(Actions)
@@ -1617,16 +1619,19 @@ function LightVessel(Vessel) {
     Vessel.Highlight = 1
 }
 
-function LightSolidObject(Obj) {
+function LightSolidObject(Obj, LocalY = null) {
     if (!Obj || Obj.IsDestroyed) return
     Obj.IgniteTimer = Math.max(Obj.IgniteTimer || 0, 1.4)
     Obj.Temperature = Math.max(Obj.Temperature, 520)
+    if (LocalY !== null && !Obj.Burning) {
+        Obj.BurnEnd = LocalY >= 0 ? 1 : -1
+    }
     Obj.Highlight = 1
 }
 
 function FreezeVessel(Vessel) {
     if (!Vessel || Vessel.IsDestroyed) return
-    Vessel.Temperature = Math.max(0, Vessel.Temperature - 45)
+    Vessel.Temperature = Math.max(-25, Vessel.Temperature - 2.2)
     Vessel.Highlight = 0.8
 }
 
@@ -2003,7 +2008,7 @@ Canvas.addEventListener("pointerdown", Event => {
 
     if (InteractionMode === "Tool") {
         if (ActiveTool === "Match") {
-            if (HitS) LightSolidObject(HitS.SolidObject)
+            if (HitS) LightSolidObject(HitS.SolidObject, HitS.LocalY)
             else if (HitV) LightVessel(HitV.Vessel)
             else if (HitE && HitE.Equipment.HasFlame) {
                 HitE.Equipment.Active = true
@@ -2016,6 +2021,7 @@ Canvas.addEventListener("pointerdown", Event => {
                 AppPhysics.Chemistry.CrushSolidObject(HitS.SolidObject)
             } else if (HitV) {
                 for (const S of HitV.Vessel.Solids) S.GrainSize = 0
+                HitV.Vessel.ShockLevel = Math.max(HitV.Vessel.ShockLevel ?? 0, 8.0)
                 HitV.Vessel.Highlight = 0.8
             } else if (!HitE) {
                 StartPan(Event)
@@ -2087,6 +2093,7 @@ Canvas.addEventListener("pointerdown", Event => {
                         HitV.Vessel.HasBalloon = false
                     } else if (AppPhysics.Particles) {
                         AppPhysics.Particles.ReleaseVesselPlume(HitV.Vessel)
+                        AppPhysics.Chemistry.ReleaseSuperheatedVessel(HitV.Vessel)
                     }
                     HitV.Vessel.Highlight = 0.9
                 }
@@ -2401,7 +2408,7 @@ function Frame(Now) {
             if (Math.random() < 0.55) AppPhysics.Particles.EmitSmoke(Bench[0], 0.34, Bench[2], [0.1, 0.1, 0.11], 1.0, -1)
         }
         if (LeftMouseHeld) {
-            if (HoverSolid) LightSolidObject(HoverSolid.SolidObject)
+            if (HoverSolid) LightSolidObject(HoverSolid.SolidObject, HoverSolid.LocalY)
             else if (HoverHit) LightVessel(HoverHit.Vessel)
         }
     } else if (InteractionMode === "Tool" && ActiveTool === "Pestle") {

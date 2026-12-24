@@ -98,18 +98,20 @@ out vec3 VLocalPos;
 out float VU;
 void main() {
     float U = clamp((APosition.y - 0.04) / 0.96, 0.0, 1.0);
-    float BlendBulb = smoothstep(0.02, 0.18, APosition.y);
-    float CollarR = NeckRadius * 1.04;
-    float BulbR = 0.075 + Inflation * 0.285;
+    float BlendBulb = smoothstep(0.04, 0.16, APosition.y);
+    float CollarR = NeckRadius * 1.03;
+    float BulbR = 0.08 + Inflation * 0.235;
     float RadScale = mix(CollarR, BulbR, BlendBulb);
-    float HScale = 0.18 + Inflation * 0.62;
+    float HScale = 0.18 + Inflation * 0.56;
+    float FlatZ = mix(0.42, 1.0, smoothstep(0.0, 0.24, Inflation));
+    float RadScaleZ = mix(CollarR, BulbR * FlatZ, BlendBulb);
 
     float Px = APosition.x * RadScale;
-    float Pz = APosition.z * RadScale;
+    float Pz = APosition.z * RadScaleZ;
     float Py = APosition.y <= 0.04 ? APosition.y : 0.04 + (APosition.y - 0.04) * HScale;
 
     float DeflatedDroop = DroopTilt >= 0.0
-        ? clamp(1.0 - Inflation * 2.2, 0.0, 1.0) * 1.18 + DroopTilt
+        ? clamp(1.0 - Inflation * 2.2, 0.0, 1.0) * 1.15 + DroopTilt
         : DroopTilt * clamp(Inflation * 1.5, 0.2, 1.0);
 
     float Bend = DeflatedDroop * U * U;
@@ -123,14 +125,19 @@ void main() {
         By = Py;
     }
 
-    float Breath = sin(Time * 3.4 + U * 3.2) * 0.007 * clamp(Inflation, 0.0, 1.0) * U;
+    float Breath = sin(Time * 3.4 + U * 3.2) * 0.005 * clamp(Inflation, 0.0, 1.0) * U;
     Bx += WobbleX * U * U + (APosition.x * Breath);
     float Bz = Pz + WobbleZ * U * U + (APosition.z * Breath);
 
     vec3 Local = vec3(Bx, Height + By, Bz);
-    vec3 NLocal = ANormal;
+    float EffHScale = APosition.y <= 0.04 ? 1.0 : HScale;
+    vec3 NLocal = normalize(vec3(
+        ANormal.x / max(RadScale, 0.02),
+        ANormal.y / max(EffHScale, 0.05),
+        ANormal.z / max(RadScaleZ, 0.02)
+    ));
     if (APosition.y > 0.04) {
-        NLocal = normalize(vec3(ANormal.x * Cs + ANormal.y * Sn, -ANormal.x * Sn + ANormal.y * Cs, ANormal.z));
+        NLocal = normalize(vec3(NLocal.x * Cs + NLocal.y * Sn, -NLocal.x * Sn + NLocal.y * Cs, NLocal.z));
     }
     VU = U;
     VLocalPos = Local;
@@ -217,6 +224,7 @@ uniform vec2 BottomTiltSlosh;
 uniform float TopWaveScale;
 uniform float BottomWaveScale;
 uniform float IsTopLayer;
+uniform float IsFrozen;
 uniform float Time;
 uniform float Agitation;
 uniform float Foam;
@@ -461,9 +469,11 @@ void main() {
     float MetricBotR = max(0.02, BaseBotR * ScaleX);
 
     #ifdef PowderPass
-    float Mound = (IsTopLayer > 0.5)
+    float Mound = (IsTopLayer > 0.5 && IsFrozen < 0.5)
         ? pow(max(0.0, 1.0 - pow(Radial, 1.85)), 1.45) * 0.045 * (1.0 - Wetness * 0.5) * smoothstep(0.1, 1.0, APosition.y)
-        : 0.0;
+        : (IsTopLayer > 0.5 && IsFrozen > 0.5)
+            ? (0.004 * sin(APosition.x * 11.0) * cos(APosition.z * 11.0) + 0.008 * smoothstep(0.75, 1.0, Radial)) * smoothstep(0.3, 1.0, APosition.y)
+            : 0.0;
     float T = clamp(BaseT + Mound, 0.015, 0.95);
     float SurfY = LayerTop * Height;
     VWave = 0.0;
@@ -500,7 +510,9 @@ void main() {
     if (APart > 1.5) {
         #ifdef PowderPass
         float SlopeR = Radial > 0.001 ? Radial : 1.0;
-        vec2 MoundGrad = (APosition.xz / SlopeR) * (-0.28 * pow(max(0.0, 1.0 - Radial), 0.65));
+        vec2 MoundGrad = IsFrozen > 0.5
+            ? vec2(cos(APosition.x * 11.0) * 0.03, -sin(APosition.z * 11.0) * 0.03)
+            : (APosition.xz / SlopeR) * (-0.28 * pow(max(0.0, 1.0 - Radial), 0.65));
         Norm = normalize(vec3(MoundGrad.x, 1.0, MoundGrad.y));
         #elif defined(GasPass)
         Norm = normalize(vec3(APosition.x * 0.35, 1.0, APosition.z * 0.35));
@@ -581,9 +593,15 @@ void main() {
     vec3 N = ANormal;
 
     if (Mode > 0.5 && Mode < 1.5) {
-        vec3 BoxP = sign(P) * pow(abs(P), vec3(0.38));
-        P = mix(P, BoxP, 0.72);
-        N = normalize(sign(ANormal) * pow(abs(ANormal), vec3(2.4)));
+        float Ang = atan(P.z, P.x);
+        float Facet = 0.70 + 0.24 * cos(Ang * 3.0 + Phase) + 0.14 * cos(Ang * 5.0 - Phase * 1.7);
+        float Taper = 1.0 - 0.56 * pow(abs(P.y), 1.4);
+        P = vec3(P.x * Facet * Taper * 0.70, P.y * 1.70, P.z * Facet * Taper * 0.70);
+        float TiltA = sin(Phase * 2.3) * 0.90;
+        float Ct = cos(TiltA);
+        float St = sin(TiltA);
+        P = vec3(P.x, P.y * Ct - P.z * St, P.y * St + P.z * Ct);
+        N = normalize(vec3(N.x, N.y * Ct - N.z * St, N.y * St + N.z * Ct));
     } else if (Mode > 1.5 && Mode < 2.5) {
         float Tear = clamp(1.0 - 0.45 * P.y, 0.45, 1.45);
         P.xz *= Tear;

@@ -376,33 +376,66 @@ globalThis.Vessel = class Vessel extends globalThis.LabObject {
 
     GetLayerLayout() {
         const Cap = Math.max(1, this.EffectiveCapacity)
-        const SolidLayers = []
         const BaseFloor = this.Shape === "Funnel" ? 0.45 : this.Shape === "Buchner" ? 0.57 : 0.028
-        let Cursor = BaseFloor
-        let Used = 0
+        const SortedLiq = [...this.Liquids].sort((A, B) => B.Density - A.Density)
+        const TopLiqDensity = SortedLiq.length > 0 ? (SortedLiq[SortedLiq.length - 1].Density ?? 1.0) : 0
+        const BottomSolids = []
+        const TopSolids = []
         for (let I = 0; I < this.Solids.length; I++) {
             const S = this.Solids[I]
+            if (SortedLiq.length > 0 && (S.Density ?? 2.0) < TopLiqDensity - 0.005) {
+                TopSolids.push(S)
+            } else {
+                BottomSolids.push(S)
+            }
+        }
+        const SolidLayers = []
+        let Cursor = BaseFloor
+        let Used = 0
+        for (let I = 0; I < BottomSolids.length; I++) {
+            const S = BottomSolids[I]
             Used += S.Volume
-            const Top = Math.min(0.90, Math.max(Cursor + 0.01, BaseFloor + this.HeightForVolumeFrac(Used / Cap) * (1 - BaseFloor)))
-            SolidLayers.push({ Solid: S, BottomT: Cursor, TopT: Top, IsTop: I === this.Solids.length - 1 })
+            const Top = Math.min(0.90, Math.max(Cursor + 0.006, BaseFloor + this.HeightForVolumeFrac(Used / Cap) * (1 - BaseFloor)))
+            SolidLayers.push({
+                Solid: S,
+                BottomT: Cursor,
+                TopT: Top,
+                IsTop: I === BottomSolids.length - 1 && SortedLiq.length === 0 && TopSolids.length === 0,
+                Buoyant: false
+            })
             Cursor = Top
         }
         const SolidTopT = Cursor
         const LiquidLayers = []
-        const SortedLiq = [...this.Liquids].sort((A, B) => B.Density - A.Density)
         let LiqCursor = SolidTopT > BaseFloor + 0.002 ? SolidTopT : BaseFloor
         for (let I = 0; I < SortedLiq.length; I++) {
             const L = SortedLiq[I]
             Used += L.Volume
-            const Top = Math.min(0.92, Math.max(SolidTopT + 0.015, LiqCursor + 0.005, BaseFloor + this.HeightForVolumeFrac(Used / Cap) * (1 - BaseFloor)))
+            const Top = Math.min(0.92, Math.max(SolidTopT + 0.008, LiqCursor + 0.005, BaseFloor + this.HeightForVolumeFrac(Used / Cap) * (1 - BaseFloor)))
             LiquidLayers.push({ Liquid: L, BottomT: LiqCursor, TopT: Top, IsTop: I === SortedLiq.length - 1 })
             LiqCursor = Top
+        }
+        const LiquidTopT = LiqCursor
+        let SurfaceTopT = Math.max(SolidTopT, LiquidTopT)
+        for (let I = 0; I < TopSolids.length; I++) {
+            const S = TopSolids[I]
+            Used += S.Volume
+            const Top = Math.min(0.92, Math.max(SurfaceTopT + 0.008, BaseFloor + this.HeightForVolumeFrac(Used / Cap) * (1 - BaseFloor)))
+            SolidLayers.push({
+                Solid: S,
+                BottomT: SurfaceTopT,
+                TopT: Top,
+                IsTop: I === TopSolids.length - 1,
+                Buoyant: true
+            })
+            SurfaceTopT = Top
         }
         return {
             SolidLayers,
             LiquidLayers,
             SolidTopT,
-            LiquidTopT: LiqCursor,
+            LiquidTopT,
+            SurfaceTopT,
             HasLiquid: LiquidLayers.length > 0
         }
     }
@@ -707,6 +740,7 @@ globalThis.SolidObject = class SolidObject extends globalThis.LabObject {
     TaperEnd = -1
     TaperTip = 1.0
     TaperSpan = 0.45
+    BurnEnd = 0
     Label = ""
     CustomColor = null
     Burning = false
